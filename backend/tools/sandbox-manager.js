@@ -2,8 +2,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { VM } = require('vm2');
 
-async function runSandboxedCode(code, options = {}) {
+const IS_VERCEL = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+const IS_LINUX = os.platform() === 'linux';
+
+async function runSandboxedCodeBwrap(code, options = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'council-sandbox-'));
   const codePath = path.join(tempDir, 'code.js');
   fs.writeFileSync(codePath, String(code), { mode: 0o600 });
@@ -77,4 +81,91 @@ async function runSandboxedCode(code, options = {}) {
   });
 }
 
-module.exports = { runSandboxedCode };
+async function runSandboxedCodeVm(code, options = {}) {
+  const timeoutMs = Math.min(5000, Math.max(100, options.timeoutMs || 3000));
+  const outputLimit = Math.min(20000, Math.max(1000, options.outputLimit || 20000));
+
+  const vm = new VM({
+    timeout: timeoutMs,
+    sandbox: {
+      console: {
+        log: (...args) => { /* captured via return value */ },
+        error: (...args) => { /* captured via return value */ },
+        warn: (...args) => { /* captured via return value */ }
+      },
+      setTimeout,
+      clearTimeout,
+      setInterval,
+      clearInterval,
+      Math,
+      JSON,
+      Date,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      Map,
+      Set,
+      Promise,
+      RegExp,
+      Error,
+      parseInt,
+      parseFloat,
+      isNaN,
+      isFinite,
+      encodeURI,
+      decodeURI,
+      encodeURIComponent,
+      decodeURIComponent
+    },
+    eval: false,
+    wasm: false,
+    fixAsync: true
+  });
+
+  const wrappedCode = `
+    const __output = [];
+    const __error = [];
+    const console = {
+      log: (...args) => __output.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ')),
+      error: (...args) => __error.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ')),
+      warn: (...args) => __error.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '))
+    };
+    try {
+      ${code}
+    } catch (e) {
+      __error.push(e.message + '\\n' + (e.stack || ''));
+    }
+    { stdout: __output.join('\\n'), stderr: __error.join('\\n') }
+  `;
+
+  try {
+    const result = await vm.run(wrappedCode);
+    const stdout = (result?.stdout || '').slice(0, outputLimit);
+    const stderr = (result?.stderr || '').slice(0, outputLimit);
+    return { stdout, stderr, exitCode: stderr ? 1 : 0 };
+  } catch (error) {
+    if (error.message.includes('timeout') || error.message.includes('Timeout')) {
+      throw new Error('Sandbox execution timed out.');
+    }
+    throw new Error(`Sandbox exited with error: ${error.message}`);
+  }
+}
+
+async function runSandboxedCode(code, options = {}) {
+  if (IS_VERCEL || !IS_LINUX) {
+    return runSandboxedCodeVm(code, options);
+  }
+  try {
+    return await runSandboxedCodeBwrap(code, options);
+  } catch (error) {
+    if (error.message.includes('bwrap') || error.message.includes('ENOENT')) {
+      console.warn('bwrap not available, falling back to VM sandbox');
+      return runSandboxedCodeVm(code, options);
+    }
+    throw error;
+  }
+}
+
+module.exports = { runSandboxedCode, runSandboxedCodeBwrap, runSandboxedCodeVm };

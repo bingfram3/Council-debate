@@ -2,6 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+const ENV_PREFIX = 'COUNCIL_PROVIDER_KEY_';
+
 function loadSecretFile(filePath) {
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
@@ -34,6 +36,11 @@ function atomicWriteSecretFile(filePath, value) {
   }
 }
 
+function getEnvSecret(reference) {
+  const envKey = `${ENV_PREFIX}${reference.toUpperCase()}`;
+  return process.env[envKey] || null;
+}
+
 function setSecret(filePath, reference, key) {
   if (!/^[a-zA-Z0-9_-]{1,100}$/.test(reference)) {
     throw new Error('invalid secret reference');
@@ -41,24 +48,41 @@ function setSecret(filePath, reference, key) {
   if (typeof key !== 'string' || key.trim().length < 8) {
     throw new Error('API key is too short');
   }
-  const config = loadSecretFile(filePath);
-  config[reference] = key.trim();
-  atomicWriteSecretFile(filePath, config);
+  const envKey = `${ENV_PREFIX}${reference.toUpperCase()}`;
+  if (process.env[envKey]) {
+    process.env[envKey] = key.trim();
+  } else {
+    const config = loadSecretFile(filePath);
+    config[reference] = key.trim();
+    atomicWriteSecretFile(filePath, config);
+  }
 }
 
 function removeSecret(filePath, reference) {
-  const config = loadSecretFile(filePath);
-  delete config[reference];
-  atomicWriteSecretFile(filePath, config);
+  const envKey = `${ENV_PREFIX}${reference.toUpperCase()}`;
+  if (process.env[envKey]) {
+    delete process.env[envKey];
+  } else {
+    const config = loadSecretFile(filePath);
+    delete config[reference];
+    atomicWriteSecretFile(filePath, config);
+  }
 }
 
 function getSecret(filePath, reference) {
+  const envSecret = getEnvSecret(reference);
+  if (envSecret) return envSecret;
   const config = loadSecretFile(filePath);
   return config[reference] || null;
 }
 
 function forgetAll(filePath) {
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith(ENV_PREFIX)) {
+      delete process.env[key];
+    }
+  }
   atomicWriteSecretFile(filePath, {});
 }
 
-module.exports = { loadSecretFile, setSecret, removeSecret, getSecret, forgetAll };
+module.exports = { loadSecretFile, setSecret, removeSecret, getSecret, forgetAll, ENV_PREFIX };
