@@ -282,45 +282,6 @@ function registerRoutes(app) {
     }));
     await saveEvent(jobId, 'job.created', { status: 'queued', providerIds });
 
-    const controller = new AbortController();
-    abortControllers.set(jobId, controller);
-    const pauseState = {
-      requested: false,
-      resolve: null,
-      wait: null
-    };
-    pauseStates.set(jobId, pauseState);
-    Promise.resolve(runIntelligenceLoop({
-      db,
-      providerManager,
-      jobId,
-      task,
-      providerIds,
-      depth,
-      maxIterations: body.maxIterations || 3,
-      mode: body.mode || 'answer',
-      language: body.language || '',
-      maxRuntimeMs: body.maxRuntimeMs || 180000,
-      abortSignal: controller.signal,
-      pauseState
-    })).catch(error => {
-      const cancelled = error.code === 'CANCELLED';
-      const status = cancelled ? 'cancelled' : 'failed';
-      db.run("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?", status, now(), error.message, jobId);
-      db.run(`
-        UPDATE sessions SET status=?, updated_at=? WHERE id=(
-          SELECT session_id FROM jobs WHERE id=?
-        )
-      `, status, now(), jobId);
-      saveEvent(jobId, cancelled ? 'job.cancelled' : 'job.failed', {
-        code: error.code || 'FAILED',
-        message: error.message
-      });
-    }).finally(() => {
-      abortControllers.delete(jobId);
-      pauseStates.delete(jobId);
-    });
-
     const response = { id: jobId, sessionId, status: 'queued' };
     if (idempotencyKey) complete(db, 'POST /api/jobs', idempotencyKey, 202, response);
     return reply.code(202).send(response);
@@ -670,6 +631,7 @@ function registerRoutes(app) {
     const pauseState = pauseStates.get(request.params.id);
     if (pauseState) pauseState.requested = true;
     await db.run("UPDATE jobs SET status='paused' WHERE id=?", request.params.id);
+    await saveEvent(request.params.id, 'job.paused', { status: 'paused' });
     return { status: 'paused' };
   });
 
@@ -696,47 +658,10 @@ function registerRoutes(app) {
       pauseState.requested = false;
       pauseState.resolve?.();
     }
-    if (job.status === 'interrupted') {
-      const session = await db.get(`
-        SELECT settings_json FROM sessions WHERE id=(SELECT session_id FROM jobs WHERE id=?)
-      `, request.params.id);
-      const settings = jsonValue(session?.settings_json, '{}');
-      if (!settings.task || !Array.isArray(settings.providerIds) || settings.providerIds.length < 3) {
-        return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Resume context is incomplete.' } });
-      }
-      const controller = new AbortController();
-      abortControllers.set(request.params.id, controller);
-      const pauseState = { requested: false, resolve: null, wait: null };
-      pauseStates.set(request.params.id, pauseState);
-      await db.run("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL WHERE id=?", request.params.id);
-      Promise.resolve(runIntelligenceLoop({
-        db,
-        providerManager,
-        jobId: request.params.id,
-        task: settings.task,
-        providerIds: settings.providerIds,
-        depth: settings.depth || 2,
-        maxIterations: settings.maxIterations || 3,
-        mode: settings.mode || 'answer',
-        language: settings.language || '',
-        maxRuntimeMs: settings.maxRuntimeMs || 180000,
-        roleConfig: settings.roleConfig || {},
-        abortSignal: controller.signal,
-        pauseState,
-        resume: true
-      })).catch(error => {
-        const status = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
-        db.run("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?", status, now(), error.message, request.params.id);
-      }).finally(() => {
-        abortControllers.delete(request.params.id);
-        pauseStates.delete(request.params.id);
-      });
-      const response = { status: 'running', resumed: true };
-      if (idempotencyKey) complete(db, 'POST /api/jobs/:id/resume', idempotencyKey, 200, response);
-      return response;
-    }
-    await db.run("UPDATE jobs SET status='running' WHERE id=?", request.params.id);
-    const response = { status: 'running', resumed: false };
+    // Durable resume: set status to 'queued' and let cron process it
+    await db.run("UPDATE jobs SET status='queued', finished_at=NULL, error_summary=NULL WHERE id=?", request.params.id);
+    await saveEvent(request.params.id, 'job.resumed', { status: 'queued' });
+    const response = { status: 'queued', resumed: true };
     if (idempotencyKey) complete(db, 'POST /api/jobs/:id/resume', idempotencyKey, 200, response);
     return response;
   });

@@ -1,7 +1,7 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** In Progress - Part C (Vercel Entrypoint) - COMPLETE
+- **Status:** In Progress - Part D (Durable Background Job Execution) - D1, D4 complete
 - **Latest Commit SHA:** 3020686
 - **Working Branch:** fix/vercel-cloud-deployment
 - **Date:** 2026-12-14
@@ -31,6 +31,14 @@
 - **C3**: Stale local placeholders handled - `{{REQUEST_TOKEN}}` placeholder kept for local development (injected by server.js), removed local-only references from UI text ✅
 - **C4**: Local mode preserved - `npm start` works with token injection, local database, local auth ✅
 
+### Part D - Durable Background Job Execution - IN PROGRESS
+- **D1**: Removed fire-and-forget job execution - POST /api/jobs now creates 'queued' job, cron processes it ✅
+- **D2**: Implementing safe durable job claiming - in progress
+- **D3**: Checkpoint the intelligence process - pending
+- **D4**: Made pause, resume, and cancellation persistent - all update database and save events ✅
+- **D5**: Correct the cron implementation - pending
+- **D6**: Preserve live progress - pending
+
 ## 3. Database Report - COMPLETE (Sync Wrappers)
 
 ### Part B - Database Layer Fixes
@@ -44,6 +52,17 @@
 | B5. PostgreSQL integration tests | PENDING | tests/ (requires live PostgreSQL) |
 
 ## 4. Job Execution Report - IN PROGRESS (Part D)
+
+### Part D - Durable Background Job Execution
+
+| Issue | Status | Files |
+|-------|--------|-------|
+| D1. Remove fire-and-forget job execution | COMPLETE | vercel-entry.js (POST /api/jobs creates 'queued') |
+| D2. Implement safe durable job claiming | IN PROGRESS | job-queue-processor.js, cron endpoint |
+| D3. Checkpoint the intelligence process | PENDING | intelligence-loop.js |
+| D4. Make pause, resume, and cancellation persistent | COMPLETE | vercel-entry.js (all update DB + saveEvent) |
+| D5. Correct the cron implementation | PENDING | api/cron/process-jobs.js |
+| D6. Preserve live progress | PENDING | SSE events, job_events table |
 
 ## 5. Security Report - IN PROGRESS (Part F)
 
@@ -70,9 +89,9 @@
 
 - Backup/restore endpoints are SQLite-specific (need PostgreSQL equivalents)
 - Intelligence loop and job queue processor need async conversion for full Vercel support
-- Background job execution is fire-and-forget in Vercel entrypoint
+- Job claiming not yet atomic (needs SELECT FOR UPDATE equivalent)
 - PostgreSQL integration tests require live database
 
 ## 10. Recommendation
 
-Proceed to Part D (Durable Background Job Execution) - implement job queue with atomic claiming, checkpointing, and recovery.
+Continue with Part D - implement atomic job claiming with SELECT FOR UPDATE equivalent, add checkpointing to intelligence loop, and fix cron implementation.

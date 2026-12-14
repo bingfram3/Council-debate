@@ -5,11 +5,11 @@ const VERCEL_MAX_DURATION_MS = 55000;
 function createJobQueueProcessor({ db, providerManager }) {
   async function processJobQueue() {
     const now = new Date().toISOString();
-    const interruptedJobs = db.prepare(`
+    const interruptedJobs = await db.all(`
       SELECT id, session_id FROM jobs
       WHERE status IN ('planning', 'running', 'cancelling', 'paused')
       AND (finished_at IS NULL OR cancelled_at IS NULL)
-    `).all();
+    `);
 
     for (const job of interruptedJobs) {
       await resumeJob(job.id);
@@ -17,13 +17,13 @@ function createJobQueueProcessor({ db, providerManager }) {
   }
 
   async function resumeJob(jobId) {
-    const job = db.prepare('SELECT * FROM jobs WHERE id=?').get(jobId);
+    const job = await db.get('SELECT * FROM jobs WHERE id=?', jobId);
     if (!job) return { error: 'Job not found' };
     if (!['planning', 'running', 'cancelling', 'paused', 'interrupted'].includes(job.status)) {
       return { status: job.status, message: 'Job not in resumable state' };
     }
 
-    const session = db.prepare('SELECT settings_json FROM sessions WHERE id=?').get(job.session_id);
+    const session = await db.get('SELECT settings_json FROM sessions WHERE id=?', job.session_id);
     if (!session) return { error: 'Session not found' };
 
     const settings = JSON.parse(session.settings_json || '{}');
@@ -32,7 +32,7 @@ function createJobQueueProcessor({ db, providerManager }) {
     const controller = new AbortController();
     const pauseState = { requested: false, resolve: null, wait: null };
 
-    db.prepare("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL WHERE id=?").run(jobId);
+    await db.run("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL WHERE id=?", jobId);
 
     try {
       await runIntelligenceLoop({
@@ -54,7 +54,7 @@ function createJobQueueProcessor({ db, providerManager }) {
       return { success: true };
     } catch (error) {
       if (error.code === 'TIME_LIMIT') {
-        db.prepare("UPDATE jobs SET status='running', error_summary=? WHERE id=?").run('Time limit reached, will resume on next trigger', jobId);
+        await db.run("UPDATE jobs SET status='running', error_summary=? WHERE id=?", 'Time limit reached, will resume on next trigger', jobId);
         return { resumed: true, reason: 'time_limit' };
       }
       if (error.code === 'CANCELLED') {
@@ -65,12 +65,12 @@ function createJobQueueProcessor({ db, providerManager }) {
   }
 
   async function processNextStage(jobId) {
-    const job = db.prepare('SELECT * FROM jobs WHERE id=?').get(jobId);
+    const job = await db.get('SELECT * FROM jobs WHERE id=?', jobId);
     if (!job) return { error: 'Job not found' };
 
-    const lastCompletedStage = db.prepare(`
+    const lastCompletedStage = await db.get(`
       SELECT stage_type FROM stages WHERE job_id=? AND status='succeeded' ORDER BY finished_at DESC LIMIT 1
-    `).get(jobId);
+    `, jobId);
 
     return { lastStage: lastCompletedStage?.stage_type };
   }
