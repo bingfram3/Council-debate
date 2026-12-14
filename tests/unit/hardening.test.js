@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { openDatabase } = require('../../backend/storage/database');
-const { reserve, complete } = require('../../backend/security/idempotency');
+const { reserveSync, completeSync } = require('../../backend/security/idempotency');
 const { createRateLimiter } = require('../../backend/security/rate-limit');
 const { redact } = require('../../backend/security/safe-logger');
 const { parseAndRepair } = require('../../backend/security/structured-output');
@@ -13,14 +13,14 @@ test('idempotency replays responses and rejects key reuse', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'council-idempotency-'));
   const db = openDatabase(dir);
   try {
-    const first = reserve(db, 'POST /api/jobs', 'key-123', { task: 'A' });
+    const first = reserveSync(db, 'POST /api/jobs', 'key-123', { task: 'A' });
     assert.equal(first.reserved, true);
-    complete(db, 'POST /api/jobs', 'key-123', 202, { id: 'job-1' });
-    const replay = reserve(db, 'POST /api/jobs', 'key-123', { task: 'A' });
+    completeSync(db, 'POST /api/jobs', 'key-123', 202, { id: 'job-1' });
+    const replay = reserveSync(db, 'POST /api/jobs', 'key-123', { task: 'A' });
     assert.equal(replay.reserved, false);
     assert.equal(replay.existing.body.id, 'job-1');
     assert.throws(
-      () => reserve(db, 'POST /api/jobs', 'key-123', { task: 'B' }),
+      () => reserveSync(db, 'POST /api/jobs', 'key-123', { task: 'B' }),
       error => error.code === 'IDEMPOTENCY_KEY_REUSE'
     );
   } finally {

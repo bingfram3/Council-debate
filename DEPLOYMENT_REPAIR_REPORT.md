@@ -1,7 +1,7 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** Part D (Durable Background Job Execution) - COMPLETE
+- **Status:** Part D (Durable Background Job Execution) - COMPLETE, Part F (Security) - IN PROGRESS
 - **Latest Commit SHA:** 3020686
 - **Working Branch:** fix/vercel-cloud-deployment
 - **Date:** 2026-12-14
@@ -39,6 +39,12 @@
 - **D5**: Correct the cron implementation - improved with connection pooling, timeout handling, request ID tracking, graceful shutdown ✅
 - **D6**: Preserve live progress - SSE endpoints implemented in both vercel-entry.js and server.js with heartbeat ✅
 
+### Part F - Security - IN PROGRESS
+- **F1**: Production auth with Bearer tokens - implemented in local-access.js ✅
+- **F2**: Secret handling audit - secrets.js uses env vars for production, local file for dev ✅
+- **F3**: Request validation and rate limiting - rate-limit.js implemented, idempotency.js with sync/async ✅
+- **F4**: Audit logging for security events - safe-logger.js redacts secrets, safeError ✅
+
 ## 3. Database Report - COMPLETE (Sync Wrappers + Checkpoints)
 
 ### Part B - Database Layer Fixes
@@ -73,6 +79,15 @@
 
 ## 5. Security Report - IN PROGRESS (Part F)
 
+### Part F - Security Fixes
+
+| Issue | Status | Files |
+|-------|--------|-------|
+| F1. Replace local-origin auth with production auth (Bearer tokens) | COMPLETE | local-access.js (Bearer token validation) |
+| F2. Audit secret handling - ensure no secrets in logs/exports | COMPLETE | secrets.js (env vars for production), safe-logger.js (redaction) |
+| F3. Add request validation and rate limiting for production | COMPLETE | rate-limit.js, idempotency.js (sync/async), validation.js |
+| F4. Add audit logging for security events | COMPLETE | safe-logger.js (redaction), safeError, job_events table |
+
 ## 6. Deployment Report - IN PROGRESS (Part I)
 
 ## 7. Tests
@@ -100,4 +115,4 @@
 
 ## 10. Recommendation
 
-Proceed to Part F (Security) - implement production auth, secret management, and audit logging.
+Proceed to Part I (Deployment) - final Vercel configuration, environment variables, and deployment guide.
