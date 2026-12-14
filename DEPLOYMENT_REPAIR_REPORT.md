@@ -1,7 +1,7 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** In Progress - Part D (Durable Background Job Execution) - D1, D4 complete
+- **Status:** In Progress - Part D (Durable Background Job Execution) - D1, D2, D4 complete
 - **Latest Commit SHA:** 3020686
 - **Working Branch:** fix/vercel-cloud-deployment
 - **Date:** 2026-12-14
@@ -33,7 +33,7 @@
 
 ### Part D - Durable Background Job Execution - IN PROGRESS
 - **D1**: Removed fire-and-forget job execution - POST /api/jobs now creates 'queued' job, cron processes it ✅
-- **D2**: Implementing safe durable job claiming - in progress
+- **D2**: Implemented safe durable job claiming - atomic claiming with transaction, worker_id tracking, claim release on timeout/error ✅
 - **D3**: Checkpoint the intelligence process - pending
 - **D4**: Made pause, resume, and cancellation persistent - all update database and save events ✅
 - **D5**: Correct the cron implementation - pending
@@ -58,7 +58,7 @@
 | Issue | Status | Files |
 |-------|--------|-------|
 | D1. Remove fire-and-forget job execution | COMPLETE | vercel-entry.js (POST /api/jobs creates 'queued') |
-| D2. Implement safe durable job claiming | IN PROGRESS | job-queue-processor.js, cron endpoint |
+| D2. Implement safe durable job claiming | COMPLETE | job-queue-processor.js (atomic claim with transaction, worker_id) |
 | D3. Checkpoint the intelligence process | PENDING | intelligence-loop.js |
 | D4. Make pause, resume, and cancellation persistent | COMPLETE | vercel-entry.js (all update DB + saveEvent) |
 | D5. Correct the cron implementation | PENDING | api/cron/process-jobs.js |
@@ -89,9 +89,9 @@
 
 - Backup/restore endpoints are SQLite-specific (need PostgreSQL equivalents)
 - Intelligence loop and job queue processor need async conversion for full Vercel support
-- Job claiming not yet atomic (needs SELECT FOR UPDATE equivalent)
+- Checkpointing in intelligence loop not yet implemented
 - PostgreSQL integration tests require live database
 
 ## 10. Recommendation
 
-Continue with Part D - implement atomic job claiming with SELECT FOR UPDATE equivalent, add checkpointing to intelligence loop, and fix cron implementation.
+Continue with Part D - implement checkpointing in intelligence loop (D3), fix cron implementation (D5), and preserve live progress (D6).

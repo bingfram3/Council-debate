@@ -1,4 +1,4 @@
-const { createJobQueueProcessor } = require('./job-queue-processor');
+const { createJobQueueProcessor } = require('../engine/job-queue-processor');
 
 let processor = null;
 
@@ -22,8 +22,8 @@ module.exports = async function handler(request, response) {
   }
 
   try {
-    const { openDatabase } = require('./storage/database-postgres');
-    const { ProviderManager } = require('./providers/provider-manager');
+    const { openDatabase } = require('../storage/database-postgres');
+    const { ProviderManager } = require('../providers/provider-manager');
     const path = require('node:path');
     
     const ROOT = path.resolve(__dirname, '..');
