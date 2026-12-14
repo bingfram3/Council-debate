@@ -201,11 +201,22 @@ test.describe.serial('Council UI and API', () => {
     await page.locator('#task').fill('Créer une application locale fiable.');
     await page.locator('#mode').selectOption('spec');
     await page.locator('#depth').selectOption('3');
+    await page.locator('#iterations').fill('1');
     await page.locator('#language').fill('French');
     await page.locator('#start').click();
     await expect(page.locator('#answer')).toContainText('Spécification de construction', { timeout: 30000 });
     await expect(page.locator('#stage-summary')).toContainText('improve');
     await expect(page.locator('#stage-summary')).toContainText('final-gate');
+    await expect(page.locator('#stage-summary')).toContainText('final-gate · succeeded');
+    const explorationCount = await page.evaluate(async () => {
+      const sessions = await (await fetch('/api/sessions')).json();
+      const sessionId = sessions.sessions.find(session => session.status === 'completed').id;
+      const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
+      const jobId = session.session.jobs[0].id;
+      const stages = await (await fetch(`/api/jobs/${jobId}/stages`)).json();
+      return stages.stages.filter(stage => stage.stage_type === 'explore').length;
+    });
+    expect(explorationCount).toBe(1);
   });
 
   test('enforces provider and job API validation', async ({ page }) => {
@@ -255,6 +266,23 @@ test.describe.serial('Council UI and API', () => {
     }, { token });
     expect(invalidJob.status).toBe(400);
     expect(invalidJob.body.error.code).toBe('INVALID_REQUEST');
+
+    const oneProviderJob = await page.evaluate(async ({ token }) => {
+      const response = await fetch('/api/jobs', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-council-token': token
+        },
+        body: JSON.stringify({
+          task: 'One provider is not enough',
+          providerIds: ['provider-1'],
+          depth: 1
+        })
+      });
+      return { status: response.status, body: await response.json() };
+    }, { token });
+    expect(oneProviderJob.status).toBe(400);
 
     const settings = await page.evaluate(async ({ token }) => {
       const put = await fetch('/api/settings', {

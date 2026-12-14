@@ -286,24 +286,6 @@ TASK:\n${task}`,
     throw error;
   }
 
-  const gateStage = createStage(db, jobId, 'final-gate', 'quality-gate', providers[0]);
-  let gate = { status: 'blocked', missing: ['Final gate output was unavailable.'] };
-  try {
-    await ensureActive();
-    const response = await callProvider(providerManager, providers[0], {
-      system: 'You are the final quality gate. Return one JSON object only.',
-      user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
-FINAL ANSWER:\n${finalOutput}
-Return {"status":"passed|failed|blocked","constraints_checked":[],"success_criteria_checked":[],"missing":[],"uncertainty":[]}`,
-      temperature: 0,
-      timeoutMs: 30000
-    }, db, jobId, gateStage);
-    gate = parseJson(response.text) || gate;
-    finishStage(db, gateStage, 'succeeded', gate);
-  } catch (error) {
-    finishStage(db, gateStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-  }
-
   db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(jobId);
   emit(db, jobId, 'job.running', { status: 'running' });
 
@@ -505,6 +487,24 @@ Explain any unverified claims.`,
   } catch (error) {
     finishStage(db, synthStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
     throw error;
+  }
+
+  const gateStage = createStage(db, jobId, 'final-gate', 'quality-gate', providers[0]);
+  let gate = { status: 'blocked', missing: ['Final gate output was unavailable.'] };
+  try {
+    await ensureActive();
+    const response = await callProvider(providerManager, providers[0], {
+      system: 'You are the final quality gate. Return one JSON object only.',
+      user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
+FINAL ANSWER:\n${finalOutput}
+Return {"status":"passed|failed|blocked","constraints_checked":[],"success_criteria_checked":[],"missing":[],"uncertainty":[]}`,
+      temperature: 0,
+      timeoutMs: 30000
+    }, db, jobId, gateStage);
+    gate = parseJson(response.text) || gate;
+    finishStage(db, gateStage, 'succeeded', gate);
+  } catch (error) {
+    finishStage(db, gateStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
   }
 
   createSubtasks(db, jobId, blueprint);

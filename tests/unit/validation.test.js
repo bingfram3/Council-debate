@@ -21,7 +21,7 @@ test('task and job schemas reject malformed structured input', () => {
 
   assert.equal(validate('job', {
     task: 'Plan a project',
-    providerIds: ['provider-1'],
+    providerIds: ['provider-1', 'provider-2', 'provider-3'],
     depth: 2,
     mode: 'answer',
     language: '',

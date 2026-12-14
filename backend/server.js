@@ -200,11 +200,9 @@ app.post('/api/jobs', async (request, reply) => {
   const settings = {
     depth,
     maxIterations: body.maxIterations || 3,
-    maxIterations: body.maxIterations || 3,
     mode: body.mode || 'answer',
     language: body.language || '',
     autonomy: body.autonomy || 'guided',
-    maxIterations: body.maxIterations || 3,
     maxRuntimeMs: body.maxRuntimeMs || 180000
   };
   db.prepare(`
@@ -235,6 +233,7 @@ app.post('/api/jobs', async (request, reply) => {
     task,
     providerIds,
     depth,
+    maxIterations: body.maxIterations || 3,
     mode: body.mode || 'answer',
     language: body.language || '',
     maxRuntimeMs: body.maxRuntimeMs || 180000,
