@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
+const { createSessionAuth } = require('./auth');
 
-function createLocalAccess(host, port) {
+function createLocalAccess(host, port, db) {
   const isProduction = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
   const token = crypto.randomBytes(32).toString('hex');
 
@@ -10,6 +11,11 @@ function createLocalAccess(host, port) {
     `http://localhost:${port}`,
     `http://127.0.0.1:${port}`
   ]);
+
+  let sessionAuth = null;
+  if (isProduction && db) {
+    sessionAuth = createSessionAuth(db);
+  }
 
   if (isProduction) {
     const vercelUrl = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null;
@@ -24,7 +30,7 @@ function createLocalAccess(host, port) {
     }
   }
 
-  function validateRequest(request, reply) {
+  async function validateRequest(request, reply) {
     if (isProduction) {
       const hostHeader = request.headers.host;
       const origin = request.headers.origin;
@@ -64,6 +70,15 @@ function createLocalAccess(host, port) {
             reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
             return false;
           }
+        } else if (sessionAuth) {
+          // Check session-based auth
+          const sessionId = request.cookies?.council_session;
+          const session = await sessionAuth.validateSession(sessionId);
+          if (!session) {
+            reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Authentication required. Provide Bearer token, X-Council-Token header, or valid session.' } });
+            return false;
+          }
+          request.session = session;
         } else {
           // No authentication provided for mutating request
           reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Authentication required. Provide Bearer token or X-Council-Token header.' } });
@@ -81,6 +96,13 @@ function createLocalAccess(host, port) {
           if (!validateProductionToken(request.headers['x-council-token'])) {
             reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
             return false;
+          }
+        } else if (sessionAuth) {
+          // Check session-based auth for GET/HEAD if session exists
+          const sessionId = request.cookies?.council_session;
+          if (sessionId) {
+            const session = await sessionAuth.validateSession(sessionId);
+            if (session) request.session = session;
           }
         }
       }

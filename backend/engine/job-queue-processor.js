@@ -1,4 +1,5 @@
 const crypto = require('node:crypto');
+const { getResumeData, saveJobResumedCheckpoint, saveJobCancelledCheckpoint } = require('./checkpoint-integration');
 
 const VERCEL_MAX_DURATION_MS = 55000;
 
@@ -71,6 +72,15 @@ function createJobQueueProcessor({ db, providerManager }) {
       // Update to 'running' with worker info
       await db.run("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL, worker_id=? WHERE id=?", crypto.randomUUID().slice(0, 8), jobId);
 
+      // Save resume checkpoint
+      await saveJobResumedCheckpoint(db, jobId, { 
+        resumedAt: now,
+        workerId: crypto.randomUUID().slice(0, 8)
+      });
+
+      // Get resume data for intelligence loop
+      const resumeData = await require('./checkpoint-integration').getResumeData(db, jobId);
+
       try {
         await runIntelligenceLoop({
           db,
@@ -86,7 +96,8 @@ function createJobQueueProcessor({ db, providerManager }) {
           roleConfig: settings.roleConfig || {},
           abortSignal: controller.signal,
           pauseState,
-          resume: job.status === 'claimed' && job.resume === true
+          resume: true,
+          resumeData
         });
         return { success: true };
       } catch (error) {
@@ -97,6 +108,7 @@ function createJobQueueProcessor({ db, providerManager }) {
         }
         if (error.code === 'CANCELLED') {
           await db.run("UPDATE jobs SET status='cancelled', finished_at=?, worker_id=NULL WHERE id=?", now, jobId);
+          await saveJobCancelledCheckpoint(db, jobId, { cancelledAt: now, reason: error.message });
           return { cancelled: true };
         }
         throw error;

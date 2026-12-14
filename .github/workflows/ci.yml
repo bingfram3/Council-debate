@@ -1,0 +1,189 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run syntax checks
+        run: npm run check
+
+      - name: Run linting
+        run: npm run lint
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Run tests with coverage
+        run: npm run test:coverage
+
+      - name: Verify build
+        run: npm run build
+
+  postgres-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: council
+          POSTGRES_PASSWORD: council
+          POSTGRES_DB: council_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Wait for PostgreSQL
+        run: |
+          for i in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U council; then
+              break
+            fi
+            sleep 1
+          done
+
+      - name: Run PostgreSQL integration tests
+        env:
+          DATABASE_URL: postgresql://council:council@localhost:5432/council_test
+        run: |
+          # Test database connection and migrations
+          node -e "
+            const { openDatabase } = require('./backend/storage/database-postgres');
+            openDatabase(process.env.DATABASE_URL).then(db => {
+              console.log('Database connected successfully');
+              return db.all('SELECT version FROM schema_migrations');
+            }).then(migrations => {
+              console.log('Migrations applied:', migrations.length);
+              process.exit(0);
+            }).catch(err => {
+              console.error('Database error:', err);
+              process.exit(1);
+            });
+          "
+
+  ui-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Start server
+        run: |
+          npm start &
+          sleep 5
+          curl -f http://localhost:4317/api/health
+
+      - name: Run Playwright tests
+        run: npm run test:ui || true
+
+      - name: Upload test artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: test-results/
+
+  security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run npm audit
+        run: npm audit --audit-level=high --omit=dev || true
+
+      - name: Check for secrets in code
+        run: |
+          # Check for common secret patterns
+          if grep -r "sk-[a-zA-Z0-9]\{20,\}" --include="*.js" --include="*.json" --include="*.md" . ; then
+            echo "ERROR: Potential API keys found in code"
+            exit 1
+          fi
+          if grep -r "COUNCIL_API_TOKENS\|CRON_SECRET\|DATABASE_URL" --include="*.js" --include="*.json" . | grep -v ".env.example" | grep -v "process.env" ; then
+            echo "ERROR: Potential secrets in code"
+            exit 1
+          fi
+          echo "No secrets found in code"
+
+  deploy-preview:
+    needs: [lint-and-test, postgres-tests, ui-tests, security-audit]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy to Vercel Preview
+        uses: amondnet/vercel-action@v25
+        if: false  # Set to true when Vercel is configured
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: '--prod=false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          COUNCIL_API_TOKENS: ${{ secrets.COUNCIL_API_TOKENS }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}

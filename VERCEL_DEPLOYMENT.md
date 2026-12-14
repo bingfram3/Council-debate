@@ -57,6 +57,23 @@ NODE_ENV=production
 3. Configure automatic deployments from `main` branch
 3. Enable **Deployment Protection** for preview deployments
 
+## Repository Visibility vs Deployment Protection
+
+**Important**: GitHub repository visibility (Public/Private) is separate from Vercel Deployment Protection.
+
+- **GitHub Repository Visibility**: Controls who can see the source code on GitHub. A public repository means anyone can view the code, but they cannot access the deployed application unless Vercel Deployment Protection allows it.
+
+- **Vercel Deployment Protection**: Controls who can access the deployed application (the running website/API). This is configured in Vercel project settings and uses Vercel Authentication.
+
+**Key Points**:
+- A public GitHub repository with Vercel Deployment Protection enabled = Source code visible, but deployed app requires authentication
+- A private GitHub repository without Vercel Deployment Protection = Source code hidden, but deployed app accessible to anyone with the URL
+- **Recommendation**: Use **both** - Private GitHub repository + Vercel Deployment Protection with Vercel Authentication for maximum security
+
+**Current Status**: The repository `bingfram3/Council-debate` is currently **Public** on GitHub. If you want to restrict source code access, change it to Private in GitHub Settings > General > Danger Zone > Change repository visibility.
+
+**Important**: Do not change repository visibility as part of automated deployment. This requires explicit user action in GitHub Settings.
+
 ## Deployment Checklist
 
 - [ ] Create Neon/PostgreSQL database

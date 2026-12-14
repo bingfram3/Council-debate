@@ -155,7 +155,12 @@ async function runSandboxedCodeVm(code, options = {}) {
 
 async function runSandboxedCode(code, options = {}) {
   if (IS_VERCEL || !IS_LINUX) {
-    return runSandboxedCodeVm(code, options);
+    // In production/Vercel, bwrap is not available
+    // Throw an error instead of falling back to VM2
+    // VM2 is not a secure sandbox for untrusted code
+    throw new Error('Code execution is not available in production environment. ' +
+      'Secure sandbox (bwrap) is not available. ' +
+      'Please configure a secure isolated execution environment (e.g., Vercel Sandbox) for production use.');
   }
   try {
     return await runSandboxedCodeBwrap(code, options);

@@ -3,17 +3,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
   applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS checkpoints (
-  id UUID PRIMARY KEY,
-  job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  checkpoint_type TEXT NOT NULL,
-  checkpoint_data_json JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_checkpoints_job ON checkpoints(job_id);
-CREATE INDEX IF NOT EXISTS idx_checkpoints_type ON checkpoints(checkpoint_type);
-
+-- Base tables with no foreign key dependencies
 CREATE TABLE IF NOT EXISTS sessions (
   id UUID PRIMARY KEY,
   title TEXT NOT NULL,
@@ -25,6 +15,41 @@ CREATE TABLE IF NOT EXISTS sessions (
   settings_json JSONB
 );
 
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id UUID PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT 'council_user',
+  csrf_token_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS provider_profiles (
+  id UUID PRIMARY KEY,
+  provider_type TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  model_id TEXT NOT NULL,
+  base_url TEXT,
+  capability_snapshot_json JSONB,
+  secret_reference TEXT,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS provider_secrets (
+  reference TEXT PRIMARY KEY,
+  secret TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value_json JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
+-- Tables that reference sessions
 CREATE TABLE IF NOT EXISTS jobs (
   id UUID PRIMARY KEY,
   session_id UUID NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -38,6 +63,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   error_summary TEXT
 );
 
+-- Tables that reference jobs
 CREATE TABLE IF NOT EXISTS stages (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
@@ -207,30 +233,12 @@ CREATE TABLE IF NOT EXISTS requirement_coverage (
   gap_or_note TEXT
 );
 
-CREATE TABLE IF NOT EXISTS provider_profiles (
+CREATE TABLE IF NOT EXISTS checkpoints (
   id UUID PRIMARY KEY,
-  provider_type TEXT NOT NULL,
-  display_name TEXT NOT NULL,
-  model_id TEXT NOT NULL,
-  base_url TEXT,
-  capability_snapshot_json JSONB,
-  secret_reference TEXT,
-  enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at TIMESTAMPTZ NOT NULL,
-  updated_at TIMESTAMPTZ NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS provider_secrets (
-  reference TEXT PRIMARY KEY,
-  secret TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL,
-  updated_at TIMESTAMPTZ NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS settings (
-  key TEXT PRIMARY KEY,
-  value_json JSONB NOT NULL,
-  updated_at TIMESTAMPTZ NOT NULL
+  job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  checkpoint_type TEXT NOT NULL,
+  checkpoint_data_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS job_events (
@@ -315,7 +323,7 @@ CREATE TABLE IF NOT EXISTS research_gaps (
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   question_id TEXT,
   question TEXT NOT NULL,
-  status TEXT NOT NULL,
+  status TEXT NOT_NULL,
   reason TEXT,
   provider_ids_json JSONB,
   created_at TIMESTAMPTZ NOT NULL,
@@ -423,59 +431,86 @@ CREATE TABLE IF NOT EXISTS regression_checks (
 CREATE TABLE IF NOT EXISTS role_assignments (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  role_id TEXT NOT NULL,
-  primary_provider_id UUID NOT NULL,
+  role_id TEXT NOT_NULL,
+  primary_provider_id UUID NOT_NULL,
   primary_model_id TEXT,
   provider_family TEXT,
-  candidate_provider_ids_json JSONB NOT NULL,
-  capabilities_json JSONB NOT NULL,
+  candidate_provider_ids_json JSONB NOT_NULL,
+  capabilities_json JSONB NOT_NULL,
   schema_json JSONB,
-  status TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL
+  status TEXT NOT_NULL,
+  created_at TIMESTAMPTZ NOT_NULL
 );
 
 CREATE TABLE IF NOT EXISTS role_performance (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  role_id TEXT NOT NULL,
-  provider_id UUID NOT NULL,
-  stage_type TEXT NOT NULL,
-  status TEXT NOT NULL,
+  role_id TEXT NOT_NULL,
+  provider_id UUID NOT_NULL,
+  stage_type TEXT NOT_NULL,
+  status TEXT NOT_NULL,
   latency_ms INTEGER,
   quality_score REAL,
   failure_code TEXT,
-  created_at TIMESTAMPTZ NOT NULL
+  created_at TIMESTAMPTZ NOT_NULL
 );
 
 CREATE TABLE IF NOT EXISTS failure_records (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   stage_id UUID REFERENCES stages(id) ON DELETE SET NULL,
-  approach TEXT NOT NULL,
-  failure TEXT NOT NULL,
+  approach TEXT NOT_NULL,
+  failure TEXT NOT_NULL,
   confirmed_cause TEXT,
   suspected_cause TEXT,
   lesson TEXT,
-  created_at TIMESTAMPTZ NOT NULL
+  created_at TIMESTAMPTZ NOT_NULL
 );
 
 CREATE TABLE IF NOT EXISTS improvements (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  parent_candidate_id UUID NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
-  candidate_id UUID NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
-  criterion TEXT NOT NULL,
-  change TEXT NOT NULL,
+  parent_candidate_id UUID NOT_NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  candidate_id UUID NOT_NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  criterion TEXT NOT_NULL,
+  change TEXT NOT_NULL,
   before_score REAL,
   after_score REAL,
   evaluation_summary_json JSONB,
-  created_at TIMESTAMPTZ NOT NULL
+  created_at TIMESTAMPTZ NOT_NULL
 );
 
+-- Indexes
 CREATE INDEX IF NOT EXISTS idx_jobs_session ON jobs(session_id);
 CREATE INDEX IF NOT EXISTS idx_stages_job ON stages(job_id);
 CREATE INDEX IF NOT EXISTS idx_candidates_job ON candidates(job_id);
 CREATE INDEX IF NOT EXISTS idx_claims_job ON claims(job_id);
+CREATE INDEX IF NOT EXISTS idx_events_job_seq ON job_events(job_id, id);
+CREATE INDEX IF NOT EXISTS idx_approvals_job ON approvals(job_id);
+CREATE INDEX IF NOT EXISTS idx_tool_runs_job ON tool_runs(job_id);
+CREATE INDEX IF NOT EXISTS idx_subtasks_job ON subtasks(job_id);
+CREATE INDEX IF NOT EXISTS idx_benchmark_job ON benchmark_runs(job_id);
+CREATE INDEX IF NOT EXISTS idx_research_queries_job ON research_queries(job_id);
+CREATE INDEX IF NOT EXISTS idx_research_gaps_job ON research_gaps(job_id);
+CREATE INDEX IF NOT EXISTS idx_fact_check_runs_job ON fact_check_runs(job_id);
+CREATE INDEX IF NOT EXISTS idx_claim_contradictions_job ON claim_contradictions(job_id);
+CREATE INDEX IF NOT EXISTS idx_unresolved_claims_job ON unresolved_claims(job_id);
+CREATE INDEX IF NOT EXISTS idx_debate_rounds_job ON debate_rounds(job_id, round_number);
+CREATE INDEX IF NOT EXISTS idx_evaluator_runs_job ON evaluator_runs(job_id);
+CREATE INDEX IF NOT EXISTS idx_sources_hash ON sources(job_id, source_hash);
+CREATE INDEX IF NOT EXISTS idx_quality_gates_job ON quality_gates(job_id);
+CREATE INDEX IF NOT EXISTS idx_regression_checks_job ON regression_checks(job_id);
+CREATE INDEX IF NOT EXISTS idx_regression_checks_benchmark ON regression_checks(benchmark_id);
+CREATE INDEX IF NOT EXISTS idx_role_assignments_job ON role_assignments(job_id);
+CREATE INDEX IF NOT EXISTS idx_role_performance_job ON role_performance(job_id);
+CREATE INDEX IF NOT EXISTS idx_failure_records_job ON failure_records(job_id);
+CREATE INDEX IF NOT EXISTS idx_improvements_job ON improvements(job_id);
+CREATE INDEX IF NOT EXISTS idx_improvements_candidate ON improvements(candidate_id);
+CREATE INDEX IF NOT EXISTS idx_candidates_idea_id ON candidates(job_id, idea_id);
+CREATE INDEX IF NOT EXISTS idx_subtasks_job_subtask_id ON subtasks(job_id, subtask_id);
+CREATE INDEX IF NOT EXISTS idx_subtasks_dependencies ON subtasks(job_id, parent_subtask_id);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_job ON checkpoints(job_id);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_type ON checkpoints(checkpoint_type);
 CREATE INDEX IF NOT EXISTS idx_events_job_seq ON job_events(job_id, id);
 CREATE INDEX IF NOT EXISTS idx_approvals_job ON approvals(job_id);
 CREATE INDEX IF NOT EXISTS idx_tool_runs_job ON tool_runs(job_id);

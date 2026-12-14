@@ -24,7 +24,7 @@ async function initializeConnections() {
   const DATA_DIR = path.resolve(ROOT, process.env.COUNCIL_DATA_DIR || 'data');
   const SECRET_FILE = path.join(DATA_DIR, 'providers.local.json');
   
-  db = openDatabase(process.env.DATABASE_URL);
+  db = await openDatabase(process.env.DATABASE_URL);
   providerManager = new ProviderManager({ db, secretFile: SECRET_FILE });
   
   // Warm up connections

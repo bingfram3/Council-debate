@@ -26,7 +26,7 @@ test('secret file stores opaque references and supports removal', () => {
   }
 });
 
-test('local access rejects invalid Host, Origin, and request token', () => {
+test('local access rejects invalid Host, Origin, and request token', async () => {
   const access = createLocalAccess('127.0.0.1', 4317);
   const reply = () => {
     let code = 200;
@@ -39,7 +39,7 @@ test('local access rejects invalid Host, Origin, and request token', () => {
     };
   };
   const valid = reply();
-  assert.equal(access.validateRequest({
+  assert.equal(await access.validateRequest({
     method: 'PUT',
     headers: {
       host: '127.0.0.1:4317',
@@ -49,7 +49,7 @@ test('local access rejects invalid Host, Origin, and request token', () => {
   }, valid), true);
 
   const invalidOrigin = reply();
-  assert.equal(access.validateRequest({
+  assert.equal(await access.validateRequest({
     method: 'PUT',
     headers: {
       host: '127.0.0.1:4317',
@@ -60,7 +60,7 @@ test('local access rejects invalid Host, Origin, and request token', () => {
   assert.equal(invalidOrigin.codeValue, 403);
 
   const invalidHost = reply();
-  assert.equal(access.validateRequest({
+  assert.equal(await access.validateRequest({
     method: 'GET',
     headers: { host: 'evil.example' }
   }, invalidHost), false);
