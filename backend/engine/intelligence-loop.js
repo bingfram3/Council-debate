@@ -43,6 +43,7 @@ const {
 const {
   runQualityGate
 } = require('../intelligence/quality-gate');
+const { saveStageCheckpoint, saveJobResumedCheckpoint, saveJobCancelledCheckpoint, getResumeData } = require('./checkpoint-integration');
 
 const LENSES = [
   ['practical', 'Practical best-practice baseline'],
@@ -77,12 +78,12 @@ function safeJson(value) {
   return JSON.stringify(value ?? null);
 }
 
-function completedStageOutput(db, jobId, stageType) {
-  const row = db.prepare(`
+async function completedStageOutput(db, jobId, stageType) {
+  const row = await db.get(`
     SELECT output_json FROM stages
     WHERE job_id=? AND stage_type=? AND status='succeeded'
     ORDER BY finished_at DESC LIMIT 1
-  `).get(jobId, stageType);
+  `, jobId, stageType);
   if (!row?.output_json) return null;
   try {
     return JSON.parse(row.output_json);
@@ -91,65 +92,61 @@ function completedStageOutput(db, jobId, stageType) {
   }
 }
 
-function createStage(db, jobId, type, role, providerId) {
+async function createStage(db, jobId, type, role, providerId) {
   const id = crypto.randomUUID();
   const timestamp = now();
-  db.prepare(`
+  await db.run(`
     INSERT INTO stages(id, job_id, stage_type, status, assigned_role, provider_id, started_at)
     VALUES (?, ?, ?, 'pending', ?, ?, NULL)
-  `).run(id, jobId, type, role, providerId);
-  db.prepare(`
+  `, id, jobId, type, role, providerId);
+  await db.run(`
     UPDATE stages SET status='running', started_at=? WHERE id=?
-  `).run(timestamp, id);
+  `, timestamp, id);
   emit(db, jobId, 'stage.started', { stageId: id, stageType: type, role });
   return id;
 }
 
-function finishStage(db, stageId, status, output, error, reason) {
-  db.prepare(`
+async function finishStage(db, stageId, status, output, error, reason) {
+  await db.run(`
     UPDATE stages SET status=?, output_json=?, error_json=?, reason_json=?, finished_at=? WHERE id=?
-  `).run(
-    status,
+  `, status,
     output ? safeJson(output) : null,
     error ? safeJson(error) : null,
     reason ? safeJson(reason) : null,
-    now(),
-    stageId
+    now(), stageId
   );
 }
 
-function skipStage(db, jobId, type, role, reason) {
+async function skipStage(db, jobId, type, role, reason) {
   const id = crypto.randomUUID();
-  db.prepare(`
+  await db.run(`
     INSERT INTO stages(
       id, job_id, stage_type, status, assigned_role, reason_json, started_at, finished_at
     ) VALUES (?, ?, ?, 'skipped', ?, ?, ?, ?)
-  `).run(id, jobId, type, role, safeJson(reason), now(), now());
+  `, id, jobId, type, role, safeJson(reason), now(), now());
   emit(db, jobId, 'stage.skipped', { stageId: id, stageType: type, reason });
   return id;
 }
 
-function recordDiagnostic(db, stageId, diagnostics) {
+async function recordDiagnostic(db, stageId, diagnostics) {
   if (!diagnostics) return;
-  db.prepare('UPDATE stages SET diagnostics_json=? WHERE id=?')
-    .run(safeJson(diagnostics), stageId);
+  await db.run('UPDATE stages SET diagnostics_json=? WHERE id=?', safeJson(diagnostics), stageId);
 }
 
-function emit(db, jobId, eventType, payload) {
-  db.prepare(`
+async function emit(db, jobId, eventType, payload) {
+  await db.run(`
     INSERT INTO job_events(job_id, event_type, payload_json, created_at)
     VALUES (?, ?, ?, ?)
-  `).run(jobId, eventType, safeJson(payload), now());
+  `, jobId, eventType, safeJson(payload), now());
 }
 
-function recordFailure(db, jobId, stageId, approach, error) {
-  db.prepare(`
+async function recordFailure(db, jobId, stageId, approach, error) {
+  await db.run(`
     INSERT INTO failure_records(
       id, job_id, stage_id, approach, failure, confirmed_cause,
       suspected_cause, lesson, created_at
     ) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)
-  `).run(
-    crypto.randomUUID(), jobId, stageId, approach,
+  `, crypto.randomUUID(), jobId, stageId, approach,
     error.message || 'Unknown failure',
     error.code || 'Unclassified failure',
     'Do not repeat this failure without checking the recorded cause.',
@@ -157,23 +154,23 @@ function recordFailure(db, jobId, stageId, approach, error) {
   );
 }
 
-function recordUsage(db, jobId, stageId, providerId, modelId, usage) {
+async function recordUsage(db, jobId, stageId, providerId, modelId, usage) {
   if (!usage) return;
   const input = usage.prompt_tokens ?? usage.input_tokens ?? usage.promptTokenCount ?? null;
   const output = usage.completion_tokens ?? usage.output_tokens ?? usage.candidatesTokenCount ?? null;
   const cached = usage.cached_tokens ?? usage.cachedContentTokenCount ?? null;
-  db.prepare(`
+  await db.run(`
     INSERT INTO usage(id, job_id, stage_id, provider_id, model_id,
       input_tokens, output_tokens, cached_tokens, actual_cost, estimated_cost,
       cost_currency, recorded_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?)
-  `).run(crypto.randomUUID(), jobId, stageId, providerId, modelId, input, output, cached, now());
-  const job = db.prepare('SELECT usage_summary_json, budget_limit FROM jobs WHERE id=?').get(jobId);
+  `, crypto.randomUUID(), jobId, stageId, providerId, modelId, input, output, cached, now());
+  const job = await db.get('SELECT usage_summary_json, budget_limit FROM jobs WHERE id=?', jobId);
   const summary = JSON.parse(job?.usage_summary_json || '{}');
   summary.totalTokens = (summary.totalTokens || 0) + (input || 0) + (output || 0);
   summary.byProvider = summary.byProvider || {};
   summary.byProvider[providerId] = (summary.byProvider[providerId] || 0) + (input || 0) + (output || 0);
-  db.prepare('UPDATE jobs SET usage_summary_json=? WHERE id=?').run(JSON.stringify(summary), jobId);
+  await db.run('UPDATE jobs SET usage_summary_json=? WHERE id=?', JSON.stringify(summary), jobId);
 }
 
 function validateBlueprint(value) {
@@ -181,7 +178,7 @@ function validateBlueprint(value) {
 }
 
 async function callProvider(providerManager, providerId, request, db, jobId, stageId) {
-  const job = db.prepare('SELECT usage_summary_json, budget_limit FROM jobs WHERE id=?').get(jobId);
+  const job = await db.get('SELECT usage_summary_json, budget_limit FROM jobs WHERE id=?', jobId);
   const summary = JSON.parse(job?.usage_summary_json || '{}');
   const budget = JSON.parse(job?.budget_limit || '{}');
   if (budget.maxTokens && summary.totalTokens >= budget.maxTokens) {
@@ -234,6 +231,11 @@ ${repairInstruction || 'Preserve all valid fields and fix every validation error
   return result.value;
 }
 
+async function recordDiagnostic(db, stageId, diagnostics) {
+  if (!diagnostics) return;
+  await db.run('UPDATE stages SET diagnostics_json=? WHERE id=?', safeJson(diagnostics), stageId);
+}
+
 function candidateFrom(value, lens, providerId, index) {
   const title = typeof value?.title === 'string' ? value.title.trim() : '';
   const approach = typeof value?.approach === 'string' ? value.approach.trim() : '';
@@ -271,7 +273,7 @@ function candidateFrom(value, lens, providerId, index) {
   };
 }
 
-function createSubtasks(db, jobId, blueprint) {
+async function createSubtasks(db, jobId, blueprint) {
   const subtasks = Array.isArray(blueprint.subtasks) ? blueprint.subtasks : [];
   const rows = [];
   const idMap = new Map();
@@ -286,14 +288,13 @@ function createSubtasks(db, jobId, blueprint) {
     const parentSubtaskId = subtask.parent_subtask_id
       ? idMap.get(subtask.parent_subtask_id) || subtask.parent_subtask_id
       : null;
-    db.prepare(`
+    await db.run(`
       INSERT INTO subtasks(
         id, job_id, subtask_id, parent_task_id, parent_subtask_id, description, dependencies_json,
         assigned_roles_json, status, acceptance_criteria_json, priority, criticality,
         integration_status, result_ref, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, 'pending', NULL, ?)
-    `).run(
-      id, jobId, subtaskId, blueprint.task_id, parentSubtaskId,
+    `, id, jobId, subtaskId, blueprint.task_id, parentSubtaskId,
       String(subtask.description), JSON.stringify(subtask.dependencies || []),
       JSON.stringify(subtask.assigned_roles || []),
       JSON.stringify(subtask.acceptance_criteria || []),
@@ -314,7 +315,7 @@ function createSubtasks(db, jobId, blueprint) {
   return rows;
 }
 
-function saveCandidateRelationships(db, jobId, candidates) {
+async function saveCandidateRelationships(db, jobId, candidates) {
   const tokens = text => new Set(String(text || '').toLowerCase().match(/[a-z0-9]+/g) || []);
   for (let i = 0; i < candidates.length; i += 1) {
     for (let j = i + 1; j < candidates.length; j += 1) {
@@ -323,12 +324,11 @@ function saveCandidateRelationships(db, jobId, candidates) {
       const overlap = [...left].filter(token => right.has(token)).length;
       const similarity = overlap / Math.max(1, left.size + right.size - overlap);
       if (similarity < 0.45) continue;
-      db.prepare(`
+      await db.run(`
         INSERT INTO candidate_relationships(
           id, job_id, source_candidate_id, target_candidate_id, relationship_type, explanation, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        crypto.randomUUID(), jobId, candidates[i].id, candidates[j].id,
+      `, crypto.randomUUID(), jobId, candidates[i].id, candidates[j].id,
         similarity >= 0.7 ? 'duplicate' : 'alternative',
         similarity >= 0.7
           ? 'High mechanism overlap; retained as a duplicate candidate.'
@@ -336,87 +336,80 @@ function saveCandidateRelationships(db, jobId, candidates) {
         now()
       );
     }
-
   }
 }
 
-function saveCombination(db, jobId, sourceCandidates, combinedCandidate) {
-  saveCandidate(db, jobId, combinedCandidate);
+async function saveCombination(db, jobId, sourceCandidates, combinedCandidate) {
+  await saveCandidate(db, jobId, combinedCandidate);
   for (const source of sourceCandidates) {
-    db.prepare(`
+    await db.run(`
       INSERT INTO candidate_relationships(
         id, job_id, source_candidate_id, target_candidate_id, relationship_type, explanation, created_at
       ) VALUES (?, ?, ?, ?, 'combination', ?, ?)
-    `).run(
-      crypto.randomUUID(), jobId, source.id, combinedCandidate.id,
+    `, crypto.randomUUID(), jobId, source.id, combinedCandidate.id,
       'Combined from this candidate to preserve source provenance.', now()
     );
   }
 }
 
-function saveEvaluation(db, jobId, evaluation, evaluatorId) {
+async function saveEvaluation(db, jobId, evaluation, evaluatorId) {
   for (const score of evaluation.scores || []) {
     if (!score.candidate_id) continue;
-    db.prepare(`
+    await db.run(`
       INSERT INTO evaluations(
         id, job_id, candidate_id, evaluator_id, rubric_json, score_json,
         reasoning_summary, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      crypto.randomUUID(), jobId, score.candidate_id, evaluatorId,
+    `, crypto.randomUUID(), jobId, score.candidate_id, evaluatorId,
       safeJson(evaluation.rubric || {}),
       safeJson(score),
       score.rationale || 'No rationale provided.', now()
     );
-    db.prepare(`
+    await db.run(`
       UPDATE candidates SET evaluation_summary_json=? WHERE id=? AND job_id=?
-    `).run(safeJson(score), score.candidate_id, jobId);
+    `, safeJson(score), score.candidate_id, jobId);
   }
 }
 
-function saveRequirementCoverage(db, jobId, blueprint) {
+async function saveRequirementCoverage(db, jobId, blueprint) {
   const requirements = [
     ...(blueprint.constraints || []).map(text => ({ id: `C${Math.random().toString(36).slice(2, 8)}`, text })),
     ...(blueprint.success_criteria || []).map(text => ({ id: `S${Math.random().toString(36).slice(2, 8)}`, text }))
   ];
   for (const requirement of requirements) {
-    db.prepare(`
+    await db.run(`
       INSERT INTO requirement_coverage(
         id, job_id, requirement_id, requirement_text, coverage_status,
         supporting_candidate_ids_json, evidence_refs_json, test_refs_json, gap_or_note
       ) VALUES (?, ?, ?, ?, 'partial', '[]', '[]', '[]', ?)
-    `).run(
-      crypto.randomUUID(), jobId, requirement.id, requirement.text,
+    `, crypto.randomUUID(), jobId, requirement.id, requirement.text,
       'Pending final synthesis and verification.'
     );
   }
-
 }
 
-function saveResearchQuery(db, jobId, query, providerId, status, sourceIds, errorSummary) {
+async function saveResearchQuery(db, jobId, query, providerId, status, sourceIds, errorSummary) {
   const id = crypto.randomUUID();
-  db.prepare(`
+  await db.run(`
     INSERT INTO research_queries(
       id, job_id, question_id, query, provider_id, status,
       result_source_ids_json, error_summary, created_at, finished_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    id, jobId, query.question_id || null, query.query, providerId,
+  `, id, jobId, query.question_id || null, query.query, providerId,
     status, JSON.stringify(sourceIds || []), errorSummary || null,
     now(), now()
   );
   return id;
 }
 
-function saveResearchGap(db, jobId, question, status, reason, providerIds) {
+async function saveResearchGap(db, jobId, question, status, reason, providerIds) {
   const id = crypto.randomUUID();
-  db.prepare(`
+  await db.run(`
     INSERT INTO research_gaps(
       id, job_id, question_id, question, status, reason,
       provider_ids_json, created_at, resolved_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
-  `).run(
-    id, jobId, question.id || null, question.question,
+  `, id, jobId, question.id || null, question.question,
     status, reason, JSON.stringify(providerIds || []), now()
   );
   return id;
@@ -436,8 +429,8 @@ async function mapWithConcurrency(items, limit, mapper) {
   return results;
 }
 
-function saveCandidate(db, jobId, candidate) {
-  db.prepare(`
+async function saveCandidate(db, jobId, candidate) {
+  await db.run(`
     INSERT INTO candidates(
       id, job_id, approach_family_id, idea_id, principle, difference_from_known_approaches,
       feasibility, evidence_json, novelty_status, title, approach, method, exploration_lens,
@@ -445,8 +438,7 @@ function saveCandidate(db, jobId, candidate) {
       risks_json, evidence_refs_json, tests_needed_json, novelty_assessment_json,
       evaluation_summary_json, status, created_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'candidate', ?)
-  `).run(
-    candidate.id, jobId, candidate.exploration_lens, candidate.id,
+  `, candidate.id, jobId, candidate.exploration_lens, candidate.id,
     candidate.principle, candidate.difference_from_known_approaches,
     candidate.feasibility, safeJson(candidate.evidence), candidate.novelty_status,
     candidate.title, candidate.approach,
@@ -459,14 +451,15 @@ function saveCandidate(db, jobId, candidate) {
   );
 }
 
-function getCandidates(db, jobId) {
-  return db.prepare(`
+async function getCandidates(db, jobId) {
+  const rows = await db.all(`
     SELECT id, idea_id, principle, difference_from_known_approaches, feasibility,
            evidence_json, novelty_status, title, approach, method, exploration_lens, assumptions_json,
            advantages_json, weaknesses_json, risks_json, tests_needed_json,
            novelty_assessment_json, evaluation_summary_json
     FROM candidates WHERE job_id=? ORDER BY created_at
-  `).all(jobId).map(row => ({
+  `, jobId);
+  return rows.map(row => ({
     id: row.id,
     idea_id: row.idea_id,
     principle: row.principle,
@@ -513,26 +506,25 @@ function detectConvergence(candidates) {
   };
 }
 
-function saveExplorationRun(db, jobId, lens, role, candidates, status, instructions) {
+async function saveExplorationRun(db, jobId, lens, role, candidates, status, instructions) {
   const id = crypto.randomUUID();
-  db.prepare(`
+  await db.run(`
     INSERT INTO exploration_runs(
       id, job_id, exploration_lens, approach_family_id, assigned_role,
-      instructions_summary, result_candidate_ids_json,       status, created_at, finished_at
+      instructions_summary, result_candidate_ids_json, status, created_at, finished_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
-  `).run(
-    id, jobId, lens, lens, role, instructions,
+  `, id, jobId, lens, lens, role, instructions,
     JSON.stringify(candidates.map(candidate => candidate.id)),
     status, now()
   );
   return id;
 }
 
-function updateExplorationRun(db, runId, candidates, status) {
-  db.prepare(`
+async function updateExplorationRun(db, runId, candidates, status) {
+  await db.run(`
     UPDATE exploration_runs
     SET result_candidate_ids_json=?, status=?, finished_at=? WHERE id=?
-  `).run(JSON.stringify(candidates.map(candidate => candidate.id)), status, now(), runId);
+  `, JSON.stringify(candidates.map(candidate => candidate.id)), status, now(), runId);
 }
 
 async function runIntelligenceLoop({
@@ -568,11 +560,11 @@ async function runIntelligenceLoop({
     }
   };
 
-  db.prepare("UPDATE jobs SET status='planning', started_at=? WHERE id=?").run(now(), jobId);
+  await db.run("UPDATE jobs SET status='planning', started_at=? WHERE id=?", now(), jobId);
   emit(db, jobId, 'job.started', { status: 'planning' });
 
-  let blueprint = resume ? completedStageOutput(db, jobId, 'frame') : null;
-  const frameStage = createStage(db, jobId, 'frame', 'task-analyzer', providers[0]);
+  let blueprint = resume ? await completedStageOutput(db, jobId, 'frame') : null;
+  const frameStage = await createStage(db, jobId, 'frame', 'task-analyzer', providers[0]);
   if (!blueprint) try {
     await ensureActive();
     const response = await callProvider(providerManager, providers[0], {
@@ -617,28 +609,28 @@ TASK:\n${task}`,
       stageId: frameStage,
       repairInstruction: 'The task_id must equal the job ID. Preserve exact constraints and do not invent facts.'
     });
-    finishStage(db, frameStage, 'succeeded', blueprint);
+    await finishStage(db, frameStage, 'succeeded', blueprint);
     emit(db, jobId, 'stage.succeeded', { stageId: frameStage, stageType: 'frame' });
   } catch (error) {
-    finishStage(db, frameStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-    recordFailure(db, jobId, frameStage, 'task framing', error);
+    await finishStage(db, frameStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+    await recordFailure(db, jobId, frameStage, 'task framing', error);
     throw error;
   }
 
   const profileList = providers.map(id => providerManager.getProfile(id)).filter(Boolean);
   const rolePlan = assignRoles(blueprint, profileList, roleConfig);
-  saveRoleAssignments(db, jobId, rolePlan);
-  const sessionSettings = db.prepare(`
+  await saveRoleAssignments(db, jobId, rolePlan);
+  const sessionSettings = await db.get(`
     SELECT settings_json FROM sessions WHERE id=(SELECT session_id FROM jobs WHERE id=?)
-  `).get(jobId);
+  `, jobId);
   const parsedSettings = JSON.parse(sessionSettings?.settings_json || '{}');
   const executionPlan = createExecutionPlan(blueprint, depth, maxIterations, maxRuntimeMs);
   parsedSettings.rolePlan = rolePlan;
   parsedSettings.executionPlan = executionPlan;
-  db.prepare(`
+  await db.run(`
     UPDATE sessions SET settings_json=?, updated_at=? WHERE id=(SELECT session_id FROM jobs WHERE id=?)
-  `).run(JSON.stringify(parsedSettings), now(), jobId);
-  const subtaskRows = createSubtasks(db, jobId, blueprint);
+  `, JSON.stringify(parsedSettings), now(), jobId);
+  const subtaskRows = await createSubtasks(db, jobId, blueprint);
   const subtaskResults = await scheduleSubtasks({
     db,
     jobId,
@@ -654,7 +646,7 @@ TASK:\n${task}`,
   });
 
   if (subtaskRows.length) {
-    const integrationStage = createStage(db, jobId, 'integrate', 'synthesizer', providers[0]);
+    const integrationStage = await createStage(db, jobId, 'integrate', 'synthesizer', providers[0]);
     try {
       await ensureActive();
       const roleCall = await callRoleProvider({
@@ -673,78 +665,78 @@ Check original constraints and acceptance criteria. Identify unresolved dependen
         jobId,
         stageType: 'integrate'
       });
-      db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, integrationStage);
-      finishStage(db, integrationStage, 'succeeded', { output: roleCall.response.text.trim() });
-      db.prepare(`
+      await db.run('UPDATE stages SET provider_id=? WHERE id=?', roleCall.providerId, integrationStage);
+      await finishStage(db, integrationStage, 'succeeded', { output: roleCall.response.text.trim() });
+      await db.run(`
         UPDATE subtasks SET integration_status='integrated', finished_at=? WHERE job_id=? AND status='succeeded'
-      `).run(now(), jobId);
+      `, now(), jobId);
     } catch (error) {
-      finishStage(db, integrationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-      db.prepare(`
+      await finishStage(db, integrationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+      await db.run(`
         UPDATE subtasks SET integration_status='blocked', finished_at=? WHERE job_id=? AND status='succeeded'
-      `).run(now(), jobId);
+      `, now(), jobId);
     }
   }
 
   for (const skipped of executionPlan.skipped) {
-    skipStage(db, jobId, skipped.stage, 'adaptive-planner', {
+    await skipStage(db, jobId, skipped.stage, 'adaptive-planner', {
       reason: skipped.reason,
       source: 'execution-plan'
     });
   }
 
-  db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(jobId);
+  await db.run("UPDATE jobs SET status='running' WHERE id=?", jobId);
   emit(db, jobId, 'job.running', { status: 'running' });
 
-  const candidates = resume ? getCandidates(db, jobId) : [];
+  const candidates = resume ? await getCandidates(db, jobId) : [];
   const explorationCount = executionPlan.explorationCount;
   const explorationResults = candidates.length ? [] : await mapWithConcurrency(
     LENSES.slice(0, explorationCount),
     2,
     async ([lens, instruction], i) => {
-    await ensureActive();
-    const providerId = providers[i % providers.length];
-    const runId = saveExplorationRun(
-      db, jobId, lens, `explorer-${lens}`, [], 'running',
-      instruction
-    );
-    const stageId = createStage(db, jobId, 'explore', `explorer-${lens}`, providerId);
-    try {
-      const response = await callProvider(providerManager, providerId, {
-        system: `You are an independent ${lens} solution explorer. Return one JSON object only. Do not reuse the same approach as a conventional answer.`,
-        user: `TASK BLUEPRINT:\n${JSON.stringify(blueprint)}
+      await ensureActive();
+      const providerId = providers[i % providers.length];
+      const runId = await saveExplorationRun(
+        db, jobId, lens, `explorer-${lens}`, [], 'running',
+        instruction
+      );
+      const stageId = await createStage(db, jobId, 'explore', `explorer-${lens}`, providerId);
+      try {
+        const response = await callProvider(providerManager, providerId, {
+          system: `You are an independent ${lens} solution explorer. Return one JSON object only. Do not reuse the same approach as a conventional answer.`,
+          user: `TASK BLUEPRINT:\n${JSON.stringify(blueprint)}
 
 EXPLORE USING THIS LENS: ${instruction}
 Return JSON:
 {"title":"","approach":"","method":"","assumptions":[],"advantages":[],"weaknesses":[],"risks":[],"tests_needed":[],"novelty":""}
 Give a materially different mechanism or assumption. Do not claim novelty without evidence.`,
-        temperature: 0.7,
-        timeoutMs: 45000
-      }, db, jobId, stageId);
-      const parsed = await parseStructuredResponse({
-        text: response.text,
-        schemaName: 'candidate',
-        providerManager,
-        providerId,
-        db,
-        jobId,
-        stageId,
-        repairInstruction: 'Return only title, approach, method, assumptions, advantages, weaknesses, risks, tests_needed, and novelty.'
-      });
-      const candidate = candidateFrom(parsed, lens, providerId, i);
-      if (!candidate) throw Object.assign(new Error('Explorer returned invalid candidate data.'), { code: 'INVALID_RESPONSE' });
-      saveCandidate(db, jobId, candidate);
-      updateExplorationRun(db, runId, [candidate], 'succeeded');
-      finishStage(db, stageId, 'succeeded', candidate);
-      emit(db, jobId, 'candidate.created', { candidateId: candidate.id, lens, title: candidate.title });
-      return candidate;
-    } catch (error) {
-      updateExplorationRun(db, runId, [], 'failed');
-      finishStage(db, stageId, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-      emit(db, jobId, 'stage.failed', { stageId, stageType: 'explore', message: error.message });
-      recordFailure(db, jobId, stageId, `exploration:${lens}`, error);
-      return null;
-    }
+          temperature: 0.7,
+          timeoutMs: 45000
+        }, db, jobId, stageId);
+        const parsed = await parseStructuredResponse({
+          text: response.text,
+          schemaName: 'candidate',
+          providerManager,
+          providerId,
+          db,
+          jobId,
+          stageId,
+          repairInstruction: 'Return only title, approach, method, assumptions, advantages, weaknesses, risks, tests_needed, and novelty.'
+        });
+        const candidate = candidateFrom(parsed, lens, providerId, i);
+        if (!candidate) throw Object.assign(new Error('Explorer returned invalid candidate data.'), { code: 'INVALID_RESPONSE' });
+        await saveCandidate(db, jobId, candidate);
+        await updateExplorationRun(db, runId, [candidate], 'succeeded');
+        await finishStage(db, stageId, 'succeeded', candidate);
+        emit(db, jobId, 'candidate.created', { candidateId: candidate.id, lens, title: candidate.title });
+        return candidate;
+      } catch (error) {
+        await updateExplorationRun(db, runId, [], 'failed');
+        await finishStage(db, stageId, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+        emit(db, jobId, 'stage.failed', { stageId, stageType: 'explore', message: error.message });
+        await recordFailure(db, jobId, stageId, `exploration:${lens}`, error);
+        return null;
+      }
     }
   );
   candidates.push(...explorationResults.filter(Boolean));
@@ -754,9 +746,9 @@ Give a materially different mechanism or assumption. Do not claim novelty withou
   const unexploredDirections = LENSES
     .map(([lens]) => lens)
     .filter(lens => !candidates.some(candidate => candidate.exploration_lens === lens));
-  const solutionSettingsRow = db.prepare(`
+  const solutionSettingsRow = await db.get(`
     SELECT settings_json FROM sessions WHERE id=(SELECT session_id FROM jobs WHERE id=?)
-  `).get(jobId);
+  `, jobId);
   const settings = JSON.parse(solutionSettingsRow?.settings_json || '{}');
   settings.solutionSpace = {
     convergence,
@@ -765,18 +757,18 @@ Give a materially different mechanism or assumption. Do not claim novelty withou
       ? 'Candidate pool is highly similar; an additional bounded direction was explored.'
       : null
   };
-  db.prepare(`
+  await db.run(`
     UPDATE sessions SET settings_json=?, updated_at=? WHERE id=(SELECT session_id FROM jobs WHERE id=?)
-  `).run(JSON.stringify(settings), now(), jobId);
+  `, JSON.stringify(settings), now(), jobId);
 
   if (convergence.converged && unexploredDirections.length) {
     const [lens, instruction] = LENSES.find(([candidateLens]) => candidateLens === unexploredDirections[0]);
     const providerId = providers[candidates.length % providers.length];
-    const runId = saveExplorationRun(
+    const runId = await saveExplorationRun(
       db, jobId, lens, `explorer-${lens}`, [], 'running',
       `Convergence pass: ${instruction}`
     );
-    const stageId = createStage(db, jobId, 'explore', `explorer-${lens}`, providerId);
+    const stageId = await createStage(db, jobId, 'explore', `explorer-${lens}`, providerId);
     try {
       await ensureActive();
       const response = await callProvider(providerManager, providerId, {
@@ -802,22 +794,22 @@ Return JSON with title, approach, method, principle, difference_from_known_appro
       if (!candidate) throw Object.assign(new Error('Convergence pass returned an invalid candidate.'), {
         code: 'INVALID_RESPONSE'
       });
-      saveCandidate(db, jobId, candidate);
+      await saveCandidate(db, jobId, candidate);
       candidates.push(candidate);
-      updateExplorationRun(db, runId, [candidate], 'succeeded');
-      finishStage(db, stageId, 'succeeded', candidate);
+      await updateExplorationRun(db, runId, [candidate], 'succeeded');
+      await finishStage(db, stageId, 'succeeded', candidate);
       emit(db, jobId, 'candidate.created', { candidateId: candidate.id, lens, title: candidate.title });
     } catch (error) {
-      updateExplorationRun(db, runId, [], 'failed');
-      finishStage(db, stageId, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-      recordFailure(db, jobId, stageId, `convergence:${lens}`, error);
+      await updateExplorationRun(db, runId, [], 'failed');
+      await finishStage(db, stageId, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+      await recordFailure(db, jobId, stageId, `convergence:${lens}`, error);
     }
   }
-  saveCandidateRelationships(db, jobId, candidates);
-  saveRequirementCoverage(db, jobId, blueprint);
+  await saveCandidateRelationships(db, jobId, candidates);
+  await saveRequirementCoverage(db, jobId, blueprint);
 
   const recombinationStage = executionPlan.stages.recombine.required
-    ? createStage(db, jobId, 'recombine', 'inventor', providers[0])
+    ? await createStage(db, jobId, 'recombine', 'inventor', providers[0])
     : null;
   if (recombinationStage) try {
     await ensureActive();
@@ -832,23 +824,23 @@ Create a genuinely new combination and preserve source candidate IDs in the reas
     }, db, jobId, recombinationStage);
     const combined = candidateFrom(parseJson(response.text), 'combination', providers[0], candidates.length);
     if (combined) {
-      saveCombination(db, jobId, candidates.slice(0, 2), combined);
+      await saveCombination(db, jobId, candidates.slice(0, 2), combined);
       candidates.push(combined);
-      finishStage(db, recombinationStage, 'succeeded', combined);
+      await finishStage(db, recombinationStage, 'succeeded', combined);
       emit(db, jobId, 'candidate.created', { candidateId: combined.id, lens: 'combination', title: combined.title });
     } else {
-      finishStage(db, recombinationStage, 'failed', null, { code: 'INVALID_RESPONSE', message: 'Combination was invalid.' });
+      await finishStage(db, recombinationStage, 'failed', null, { code: 'INVALID_RESPONSE', message: 'Combination was invalid.' });
     }
   } catch (error) {
-    finishStage(db, recombinationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+    await finishStage(db, recombinationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
   }
 
   const researchProvider = providerForRole(rolePlan, 'researcher', providers[0]);
   const researchStage = executionPlan.stages.research.required
-    ? createStage(db, jobId, 'research', 'researcher', researchProvider)
+    ? await createStage(db, jobId, 'research', 'researcher', researchProvider)
     : null;
-  let research = resume ? completedStageOutput(db, jobId, 'research') : null;
-  let factCheck = resume ? completedStageOutput(db, jobId, 'fact-check') : null;
+  let research = resume ? await completedStageOutput(db, jobId, 'research') : null;
+  let factCheck = resume ? await completedStageOutput(db, jobId, 'fact-check') : null;
   if (!factCheck) factCheck = { claims: [], contradictions: [], unresolved: [] };
   if (!research && researchStage) try {
     await ensureActive();
@@ -859,7 +851,7 @@ Create a genuinely new combination and preserve source candidate IDs in the reas
         question
       }));
       for (const question of gapQuestions) {
-        saveResearchGap(
+        await saveResearchGap(
           db, jobId, question, 'unavailable',
           'No configured provider advertises native search capability.',
           []
@@ -878,12 +870,13 @@ Create a genuinely new combination and preserve source candidate IDs in the reas
           'Provider memory was not treated as retrieved evidence.'
         ]
       };
-      finishStage(db, researchStage, 'skipped', research, null, {
+      await finishStage(db, researchStage, 'skipped', research, null, {
         reason: 'No configured provider advertises native search capability.',
         source: 'search-capability'
       });
     } else {
-      const planCall = await callRoleProvider({
+      try {
+        const planCall = await callRoleProvider({
         rolePlan,
         role: 'researcher',
         fallbackProviderId: searchableProfiles[0].id,
@@ -893,14 +886,14 @@ Create a genuinely new combination and preserve source candidate IDs in the reas
 CANDIDATES:\n${JSON.stringify(candidates)}
 Return {"questions":[{"id":"Q1","question":"","importance":"high","required":true}],"queries":[{"id":"RQ1","question_id":"Q1","query":"","expected_source_type":"primary-or-authoritative","independent":true}],"gaps":[]}
 Generate targeted queries that can change the decision. Mark unknowns as gaps.`,
-          temperature: 0,
-          timeoutMs: 45000
-        }, db, jobId, researchStage),
+        temperature: 0,
+        timeoutMs: 45000
+      }, db, jobId, researchStage),
         db,
         jobId,
         stageType: 'research-plan'
       });
-      db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(planCall.providerId, researchStage);
+      await db.run('UPDATE stages SET provider_id=? WHERE id=?', planCall.providerId, researchStage);
       const researchPlan = await parseStructuredResponse({
         text: planCall.response.text,
         schemaName: 'researchPlan',
@@ -919,7 +912,7 @@ Generate targeted queries that can change the decision. Mark unknowns as gaps.`,
       for (const query of assignments) {
         const providerIds = query.providerIds;
         if (!providerIds.length) {
-          saveResearchGap(
+          await saveResearchGap(
             db, jobId,
             { id: query.question_id, question: query.query },
             'unavailable',
@@ -930,7 +923,7 @@ Generate targeted queries that can change the decision. Mark unknowns as gaps.`,
         }
         const querySources = [];
         for (const providerId of providerIds) {
-          const queryStage = createStage(db, jobId, 'research-query', 'researcher', providerId);
+          const queryStage = await createStage(db, jobId, 'research-query', 'researcher', providerId);
           try {
             await ensureActive();
             const response = await callProvider(providerManager, providerId, {
@@ -947,11 +940,11 @@ Only include sources actually returned by provider-native search. Do not invent 
             const analysis = analyzeSourceEvidence(normalized.sources, query.query);
             querySourceAnalysis.push(analysis);
             if (!analysis.sources.length) {
-              saveResearchQuery(
+              await saveResearchQuery(
                 db, jobId, query, providerId, 'memory-only',
                 [], 'Provider returned no retrieved source metadata.'
               );
-              finishStage(db, queryStage, 'skipped', {
+              await finishStage(db, queryStage, 'skipped', {
                 query: query.query,
                 sourceCount: 0,
                 providerMemoryOnly: true,
@@ -962,31 +955,31 @@ Only include sources actually returned by provider-native search. Do not invent 
               });
               continue;
             }
-            const sourceRows = saveResearch(db, jobId, {
+            const sourceRows = await saveResearch(db, jobId, {
               sources: analysis.sources,
               claims: []
             }, {
               providerId,
               queryId: query.id,
               retrievedVia: 'provider-native-search'
-            }).sourceRows;
-            querySources.push(...sourceRows);
-            saveResearchQuery(
+            });
+            querySources.push(...sourceRows.sourceRows);
+            await saveResearchQuery(
               db, jobId, query, providerId, 'succeeded',
-              sourceRows.map(source => source.id), null
+              sourceRows.sourceRows.map(source => source.id), null
             );
-            finishStage(db, queryStage, 'succeeded', {
+            await finishStage(db, queryStage, 'succeeded', {
               query: query.query,
-              sourceCount: sourceRows.length,
+              sourceCount: sourceRows.sourceRows.length,
               providerMemoryOnly: normalized.providerMemoryOnly
             });
           } catch (error) {
             queryErrors.push({ query: query.query, providerId, error: error.message });
-            saveResearchQuery(
+            await saveResearchQuery(
               db, jobId, query, providerId, 'failed',
               [], error.message
             );
-            finishStage(db, queryStage, 'failed', null, {
+            await finishStage(db, queryStage, 'failed', null, {
               code: error.code || 'SEARCH_FAILED',
               message: error.message
             });
@@ -996,7 +989,7 @@ Only include sources actually returned by provider-native search. Do not invent 
       }
 
       const sourceIds = [...new Set(allSources.map(source => source.id))];
-      const sourceRows = sourceIds.map(id => db.prepare('SELECT * FROM sources WHERE id=?').get(id));
+      const sourceRows = await Promise.all(sourceIds.map(id => db.get('SELECT * FROM sources WHERE id=?', id)));
       const sourceAnalysis = {
         sourceCount: sourceRows.length,
         independentSourceCount: new Set(
@@ -1016,7 +1009,7 @@ Only include sources actually returned by provider-native search. Do not invent 
         )
       );
       for (const question of unresolvedQuestions) {
-        saveResearchGap(
+        await saveResearchGap(
           db, jobId, question, 'open',
           'No retrieved source excerpt matched this question.',
           searchableProfiles.map(profile => profile.id)
@@ -1037,7 +1030,7 @@ Only include sources actually returned by provider-native search. Do not invent 
           ? ['Retrieved sources are provider-native search results and still require independent verification.']
           : ['No retrieved sources were available; provider memory was not treated as evidence.']
       };
-      finishStage(
+      await finishStage(
         db,
         researchStage,
         research.status === 'succeeded' ? 'succeeded' : 'skipped',
@@ -1050,11 +1043,14 @@ Only include sources actually returned by provider-native search. Do not invent 
               source: 'provider-native-search'
             }
       );
+    } catch (error) {
+      await finishStage(db, researchStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+      await recordFailure(db, jobId, researchStage, 'research', error);
     }
 
-    const factCheckStage = createStage(db, jobId, 'fact-check', 'fact-checker', researchProvider);
+    const factCheckStage = await createStage(db, jobId, 'fact-check', 'fact-checker', researchProvider);
     if (research.providerMemoryOnly) {
-      finishStage(
+      await finishStage(
         db,
         factCheckStage,
         'skipped',
@@ -1065,7 +1061,8 @@ Only include sources actually returned by provider-native search. Do not invent 
           source: 'provider-native-search'
         }
       );
-    } else try {
+    } else {
+      try {
       await ensureActive();
       const roleCall = await callRoleProvider({
         rolePlan,
@@ -1077,14 +1074,14 @@ Only include sources actually returned by provider-native search. Do not invent 
 RESEARCH:\n${JSON.stringify(research)}
 Return {"claims":[{"claim":"","status":"supported|contradicted|partially_supported|unverified","source_urls":[],"rationale":"","date_context":"","version_context":"","source_independence":"independent|correlated|unknown","confidence_score":0.0}],"contradictions":[{"claim":"","conflicting_claim":"","source_urls":[],"explanation":"","status":"open"}],"unresolved":[{"claim":"","question":"","reason":"","additional_query":""}]}
 Do not claim a source supports a statement unless the provided source excerpt supports it. Check dates and versions when they matter. Preserve contradictions and unresolved claims.`,
-          temperature: 0,
-          timeoutMs: 45000
-        }, db, jobId, factCheckStage),
+        temperature: 0,
+        timeoutMs: 45000
+      }, db, jobId, factCheckStage),
         db,
         jobId,
         stageType: 'fact-check'
       });
-      db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, factCheckStage);
+      await db.run('UPDATE stages SET provider_id=? WHERE id=?', roleCall.providerId, factCheckStage);
       const response = roleCall.response;
       factCheck = await parseStructuredResponse({
         text: response.text,
@@ -1097,7 +1094,7 @@ Do not claim a source supports a statement unless the provided source excerpt su
         stageId: factCheckStage,
         repairInstruction: 'Return claims, contradictions, and unresolved items with the exact required fields.'
       });
-      const factCheckSummary = saveFactCheck(
+      const factCheckSummary = await saveFactCheck(
         db,
         jobId,
         factCheck,
@@ -1106,14 +1103,14 @@ Do not claim a source supports a statement unless the provided source excerpt su
       );
 
       for (const unresolved of factCheck.unresolved || []) {
-        const unresolvedRow = db.prepare(`
+        const unresolvedRow = await db.get(`
           SELECT id FROM unresolved_claims
           WHERE job_id=? AND question=? AND status='open'
           ORDER BY created_at DESC LIMIT 1
-        `).get(jobId, unresolved.question);
+        `, jobId, unresolved.question);
         const additionalProvider = searchableProfiles[0]?.id;
         if (!additionalProvider || !unresolvedRow) continue;
-        const additionalStage = createStage(
+        const additionalStage = await createStage(
           db,
           jobId,
           'additional-research',
@@ -1142,7 +1139,7 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
           );
           const normalized = normalizeSearchResponse(additionalResponse);
           const analysis = analyzeSourceEvidence(normalized.sources, unresolved.additional_query);
-          const additionalSources = saveResearch(
+          const additionalSources = await saveResearch(
             db,
             jobId,
             { sources: analysis.sources, claims: [] },
@@ -1152,7 +1149,7 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
               retrievedVia: 'additional-research'
             }
           );
-          saveResearchQuery(
+          await saveResearchQuery(
             db,
             jobId,
             {
@@ -1166,11 +1163,10 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
               ? null
               : 'No retrieved source metadata was returned.'
           );
-          db.prepare(`
+          await db.run(`
             UPDATE unresolved_claims
             SET status=?, resolved_at=?, additional_query_json=? WHERE id=? AND job_id=?
-          `).run(
-            additionalSources.sourceCount ? 'resolved' : 'open',
+          `, additionalSources.sourceCount ? 'resolved' : 'open',
             additionalSources.sourceCount ? now() : null,
             JSON.stringify({
               query: unresolved.additional_query,
@@ -1179,7 +1175,7 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
             unresolvedRow.id,
             jobId
           );
-          finishStage(
+          await finishStage(
             db,
             additionalStage,
             additionalSources.sourceCount ? 'succeeded' : 'skipped',
@@ -1196,7 +1192,7 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
                 }
           );
         } catch (error) {
-          saveResearchQuery(
+          await saveResearchQuery(
             db,
             jobId,
             {
@@ -1208,22 +1204,24 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
             [],
             error.message
           );
-          finishStage(db, additionalStage, 'failed', null, {
+          await finishStage(db, additionalStage, 'failed', null, {
             code: error.code || 'SEARCH_FAILED',
             message: error.message
           });
         }
       }
-      finishStage(db, factCheckStage, 'succeeded', factCheck);
+      await finishStage(db, factCheckStage, 'succeeded', factCheck);
     } catch (error) {
-      finishStage(db, factCheckStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+      await finishStage(db, factCheckStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
     }
-  } catch (error) {
-    finishStage(db, researchStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-    recordFailure(db, jobId, researchStage, 'research', error);
+    }
   }
+} catch (error) {
+  await finishStage(db, researchStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+  await recordFailure(db, jobId, researchStage, 'research', error);
+}
 
-  let experiment = resume ? completedStageOutput(db, jobId, 'experiment') : null;
+  let experiment = resume ? await completedStageOutput(db, jobId, 'experiment') : null;
   if (executionPlan.stages.experiment.required) {
     const experimentResults = await runExperimentLoop({
       db,
@@ -1231,7 +1229,7 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
       jobId,
       providers,
       blueprint,
-      candidates: getCandidates(db, jobId),
+      candidates: await getCandidates(db, jobId),
       evaluation,
       challenge,
       research,
@@ -1254,9 +1252,9 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
 
   const challengeProvider = providerForRole(rolePlan, 'challenger', providers[0]);
   const challengeStage = executionPlan.stages.challenge.required
-    ? createStage(db, jobId, 'challenge', 'challenger', challengeProvider)
+    ? await createStage(db, jobId, 'challenge', 'challenger', challengeProvider)
     : null;
-  let challenge = resume ? completedStageOutput(db, jobId, 'challenge') : null;
+  let challenge = resume ? await completedStageOutput(db, jobId, 'challenge') : null;
   if (!challenge && challengeStage) try {
     await ensureActive();
     const roleCall = await callRoleProvider({
@@ -1275,19 +1273,19 @@ Return {"flaws":[{"candidate_id":"","flaw":"","severity":1}],"contradictions":[]
       jobId,
       stageType: 'challenge'
     });
-    db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, challengeStage);
+    await db.run('UPDATE stages SET provider_id=? WHERE id=?', roleCall.providerId, challengeStage);
     const response = roleCall.response;
     challenge = parseJson(response.text) || { flaws: [], contradictions: [], missing_evidence: ['Challenge output was malformed.'], minority_report: [] };
-    finishStage(db, challengeStage, 'succeeded', challenge);
+    await finishStage(db, challengeStage, 'succeeded', challenge);
   } catch (error) {
-    finishStage(db, challengeStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-    recordFailure(db, jobId, challengeStage, 'challenge', error);
+    await finishStage(db, challengeStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+    await recordFailure(db, jobId, challengeStage, 'challenge', error);
   }
 
   const debateStage = executionPlan.stages.debate.required
-    ? createStage(db, jobId, 'debate', 'defender', providers[0])
+    ? await createStage(db, jobId, 'debate', 'defender', providers[0])
     : null;
-  let debate = resume ? completedStageOutput(db, jobId, 'debate') : null;
+  let debate = resume ? await completedStageOutput(db, jobId, 'debate') : null;
   if (!debate && debateStage) {
     const rounds = [];
     const maxRounds = depth >= 3 ? 3 : 1;
@@ -1363,7 +1361,7 @@ Do not invent URLs or present provider memory as retrieved evidence.`,
               normalized.sources,
               disputedClaims.join(' ')
             );
-            disputedEvidence = saveResearch(
+            disputedEvidence = await saveResearch(
               db,
               jobId,
               { sources: analysis.sources, claims: [] },
@@ -1375,7 +1373,7 @@ Do not invent URLs or present provider memory as retrieved evidence.`,
             ).sourceRows;
           }
         } catch (error) {
-          recordFailure(db, jobId, debateStage, 'debate-dispute-research', error);
+          await recordFailure(db, jobId, debateStage, 'debate-dispute-research', error);
         }
         const defenderCall = await callRoleProvider({
           rolePlan,
@@ -1444,7 +1442,7 @@ Preserve unresolved objections. Do not use rhetoric to replace evidence.`,
             evidenceOutput.meaningful_objections
         };
         const stoppingReason = debateStoppingReason([...rounds, roundData], maxRounds);
-        saveDebateRound(db, jobId, roundNumber, {
+        await saveDebateRound(db, jobId, roundNumber, {
           challengerProviderId: challengerCall.providerId,
           defenderProviderId: defenderCall.providerId,
           debate: roundData,
@@ -1454,11 +1452,11 @@ Preserve unresolved objections. Do not use rhetoric to replace evidence.`,
         rounds.push(roundData);
         if (stoppingReason) break;
       } catch (error) {
-        finishStage(db, debateStage, 'failed', null, {
+        await finishStage(db, debateStage, 'failed', null, {
           code: error.code || 'DEBATE_FAILED',
           message: error.message
         });
-        recordFailure(db, jobId, debateStage, 'debate', error);
+        await recordFailure(db, jobId, debateStage, 'debate', error);
         break;
       }
     }
@@ -1474,12 +1472,12 @@ Preserve unresolved objections. Do not use rhetoric to replace evidence.`,
         0
       )
     };
-    finishStage(db, debateStage, 'succeeded', debate);
+    await finishStage(db, debateStage, 'succeeded', debate);
   }
 
   const evaluationProvider = providerForRole(rolePlan, 'evaluator', providers[providers.length - 1]);
-  const evaluationStage = createStage(db, jobId, 'evaluate', 'independent-evaluator', evaluationProvider);
-  let evaluation = resume ? completedStageOutput(db, jobId, 'evaluate') : null;
+  const evaluationStage = await createStage(db, jobId, 'evaluate', 'independent-evaluator', evaluationProvider);
+  let evaluation = resume ? await completedStageOutput(db, jobId, 'evaluate') : null;
   if (!evaluation) try {
     await ensureActive();
     const candidateProviderIds = candidates.map(candidate => candidate.provider_id).filter(Boolean);
@@ -1525,7 +1523,7 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores"
       jobId,
       stageType: 'evaluate'
     });
-    db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, evaluationStage);
+    await db.run('UPDATE stages SET provider_id=? WHERE id=?', roleCall.providerId, evaluationStage);
     const response = roleCall.response;
     evaluation = await parseStructuredResponse({
       text: response.text,
@@ -1550,8 +1548,8 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores"
     );
     evaluation.winner_id = selection.winnerId;
     evaluation.selection_reason = selection.reason;
-    saveEvaluation(db, jobId, evaluation, roleCall.providerId);
-    saveEvaluatorRun(db, jobId, {
+    await saveEvaluation(db, jobId, evaluation, roleCall.providerId);
+    await saveEvaluatorRun(db, jobId, {
       providerId: roleCall.providerId,
       modelId: providerManager.getProfile(roleCall.providerId)?.modelId,
       rubric,
@@ -1565,14 +1563,14 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores"
       limitation: roleCall.limitation,
       status: 'succeeded'
     });
-    finishStage(db, evaluationStage, 'succeeded', evaluation);
+    await finishStage(db, evaluationStage, 'succeeded', evaluation);
   } catch (error) {
-    finishStage(db, evaluationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+    await finishStage(db, evaluationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
     evaluation = { scores: [], winner_id: null, minority_notes: [] };
-    recordFailure(db, jobId, evaluationStage, 'evaluation', error);
+    await recordFailure(db, jobId, evaluationStage, 'evaluation', error);
   }
 
-  let improvement = resume ? completedStageOutput(db, jobId, 'improve') : null;
+  let improvement = resume ? await completedStageOutput(db, jobId, 'improve') : null;
   if (executionPlan.stages.improve.required) {
     const improvementResult = await runImprovementLoop({
       db,
@@ -1580,7 +1578,7 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores"
       jobId,
       providers,
       blueprint,
-      candidates: getCandidates(db, jobId),
+      candidates: await getCandidates(db, jobId),
       evaluation,
       maxIterations,
       callProvider,
@@ -1605,8 +1603,8 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores"
   }
 
   const synthesisProvider = providerForRole(rolePlan, 'synthesizer', providers[0]);
-  const synthStage = createStage(db, jobId, 'synthesize', 'synthesizer', synthesisProvider);
-  let finalOutput = resume ? completedStageOutput(db, jobId, 'synthesize')?.output : null;
+  const synthStage = await createStage(db, jobId, 'synthesize', 'synthesizer', synthesisProvider);
+  let finalOutput = resume ? (await completedStageOutput(db, jobId, 'synthesize'))?.output : null;
   if (!finalOutput) try {
     await ensureActive();
     const specMode = mode === 'spec';
@@ -1659,20 +1657,20 @@ Explain any unverified claims.`,
         jobId,
         stageType: 'synthesize'
       });
-      db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, synthStage);
+      await db.run('UPDATE stages SET provider_id=? WHERE id=?', roleCall.providerId, synthStage);
       const response = roleCall.response;
       output = response.text.trim();
     }
     finalOutput = output;
     if (!finalOutput) throw Object.assign(new Error('Synthesis returned empty output.'), { code: 'INVALID_RESPONSE' });
-    finishStage(db, synthStage, 'succeeded', { output: finalOutput });
+    await finishStage(db, synthStage, 'succeeded', { output: finalOutput });
   } catch (error) {
-    finishStage(db, synthStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-    recordFailure(db, jobId, synthStage, 'synthesis', error);
+    await finishStage(db, synthStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+    await recordFailure(db, jobId, synthStage, 'synthesis', error);
     throw error;
   }
 
-  let gate = resume ? completedStageOutput(db, jobId, 'final-gate') : null;
+  let gate = resume ? await completedStageOutput(db, jobId, 'final-gate') : null;
   if (!gate) {
     const qualityGateReport = await runQualityGate({
       db,
@@ -1680,7 +1678,7 @@ Explain any unverified claims.`,
       jobId,
       providers,
       blueprint,
-      candidates: getCandidates(db, jobId),
+      candidates: await getCandidates(db, jobId),
       evaluation,
       experiment,
       challenge,
@@ -1697,17 +1695,16 @@ Explain any unverified claims.`,
     gate = qualityGateReport;
   }
 
-  db.prepare(`
+  await db.run(`
     UPDATE sessions SET task_blueprint_json=?, final_output=?, status='completed', updated_at=? WHERE id=(
       SELECT session_id FROM jobs WHERE id=?
     )
-  `).run(safeJson(blueprint), finalOutput, now(), jobId);
-  db.prepare("UPDATE jobs SET status='completed', finished_at=? WHERE id=?").run(now(), jobId);
-  db.prepare(`
+  `, safeJson(blueprint), finalOutput, now(), jobId);
+  await db.run("UPDATE jobs SET status='completed', finished_at=? WHERE id=?", now(), jobId);
+  await db.run(`
     INSERT INTO decisions(id, job_id, decision, reason, evidence_refs_json, alternatives_json, uncertainties_json, created_at)
     VALUES (?, ?, ?, ?, '[]', ?, ?, ?)
-  `).run(
-    crypto.randomUUID(), jobId, evaluation.winner_id || 'Best-supported candidate',
+  `, crypto.randomUUID(), jobId, evaluation.winner_id || 'Best-supported candidate',
     'Independent evaluation and skeptical challenge were applied. Evidence and test status remain explicit.',
     safeJson(candidates.filter(candidate => candidate.id !== evaluation.winner_id).map(candidate => candidate.title)),
     safeJson(challenge?.missing_evidence || []), now()
@@ -1715,7 +1712,7 @@ Explain any unverified claims.`,
   emit(db, jobId, 'job.completed', { status: 'completed', candidateCount: candidates.length, gate });
   return {
     blueprint,
-    candidates: getCandidates(db, jobId),
+    candidates: await getCandidates(db, jobId),
     evaluation,
     challenge,
     improvement,
