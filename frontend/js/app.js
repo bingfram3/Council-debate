@@ -209,6 +209,12 @@
     currentSession = data.session;
     const candidateData = await CouncilApi.candidates(jobId);
     const sourceData = await CouncilApi.sources(jobId);
+    const researchQueryData = await CouncilApi.researchQueries(jobId);
+    const researchGapData = await CouncilApi.researchGaps(jobId);
+    const contradictionData = await CouncilApi.contradictions(jobId);
+    const unresolvedData = await CouncilApi.unresolvedClaims(jobId);
+    const debateData = await CouncilApi.debateRounds(jobId);
+    const evaluatorData = await CouncilApi.evaluatorRuns(jobId);
     const claimData = await CouncilApi.claims(jobId);
     const stageData = await CouncilApi.stages(jobId);
     const subtaskData = await CouncilApi.subtasks(jobId);
@@ -277,10 +283,34 @@
     $('research').classList.remove('empty');
     $('research').innerHTML = [
       ...sourceData.sources.map(source =>
-        `<p><strong>Source:</strong> <a href="${escapeHtml(source.url)}" target="_blank" rel="noopener">${escapeHtml(source.title || source.url)}</a></p>`
+        `<p><strong>Source:</strong> <a href="${escapeHtml(source.url)}" target="_blank" rel="noopener">${escapeHtml(source.title || source.url)}</a>
+        <br><small>Relevance ${escapeHtml(source.relevance_score ?? 'not scored')} · Independence group ${escapeHtml(source.independence_group || 'unknown')} · Retrieved ${escapeHtml(source.retrieved_at || 'unknown')}</small></p>`
       ),
       ...claimData.claims.map(claim =>
         `<p><strong>${escapeHtml(claim.verification_status)}:</strong> ${escapeHtml(claim.claim_text)}</p>`
+      ),
+      ...researchQueryData.researchQueries.map(query =>
+        `<p><strong>Query ${escapeHtml(query.status)}:</strong> ${escapeHtml(query.query)}
+        <br><small>${escapeHtml(query.error_summary || 'No query error')}</small></p>`
+      ),
+      ...researchGapData.researchGaps.map(gap =>
+        `<p><strong>Research gap ${escapeHtml(gap.status)}:</strong> ${escapeHtml(gap.question)}
+        <br><small>${escapeHtml(gap.reason || 'No gap reason')}</small></p>`
+      ),
+      ...contradictionData.contradictions.map(contradiction =>
+        `<p><strong>Contradiction ${escapeHtml(contradiction.status)}:</strong> ${escapeHtml(contradiction.explanation)}</p>`
+      ),
+      ...unresolvedData.unresolvedClaims.map(unresolved =>
+        `<p><strong>Unresolved ${escapeHtml(unresolved.status)}:</strong> ${escapeHtml(unresolved.question)}
+        <br><small>${escapeHtml(unresolved.reason || 'No reason')}</small></p>`
+      ),
+      ...debateData.debateRounds.map(round =>
+        `<p><strong>Debate round ${escapeHtml(round.round_number)}:</strong> ${escapeHtml(round.status)}
+        <br><small>${escapeHtml(round.stopping_reason || 'No stopping reason')}</small></p>`
+      ),
+      ...evaluatorData.evaluatorRuns.map(run =>
+        `<p><strong>Evaluator:</strong> ${escapeHtml(run.evaluator_model_id || run.evaluator_provider_id)}
+        <br><small>Acceptance threshold ${escapeHtml(run.acceptance_threshold)} · ${escapeHtml(run.status)}</small></p>`
       )
     ].join('') || 'No research records were produced.';
     $('answer').classList.remove('empty');

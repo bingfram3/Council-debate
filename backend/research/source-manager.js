@@ -36,16 +36,16 @@ function saveResearch(db, jobId, research, context = {}) {
     if (!/^https?:\/\//i.test(url)) continue;
     const hash = sourceHash(source);
     const existing = db.prepare(
-      'SELECT id FROM sources WHERE job_id=? AND (url=? OR source_hash=?)'
+      'SELECT id, url, independence_group FROM sources WHERE job_id=? AND (url=? OR source_hash=?)'
     ).get(jobId, url, hash);
     if (existing) {
       sourceIds.push(existing.id);
-      sourceRows.push({ id: existing.id, url });
+      sourceRows.push(existing);
       continue;
     }
     const id = crypto.randomUUID();
     sourceIds.push(id);
-    sourceRows.push({ id, url });
+    sourceRows.push({ id, url, independence_group: independenceGroup(source) });
     db.prepare(`
       INSERT INTO sources(
         id, job_id, url, title, publisher, published_at, retrieved_at, excerpt,

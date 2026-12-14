@@ -5,6 +5,9 @@ const ROLE_REGISTRY = {
   researcher: ['research', 'fact-checking'],
   inventor: ['innovation', 'recombination'],
   skeptic: ['adversarial-review', 'risk-analysis'],
+  challenger: ['adversarial-review', 'candidate-challenge'],
+  defender: ['defense', 'rebuttal'],
+  'evidence-challenger': ['evidence-challenge', 'fact-checking'],
   implementer: ['implementation', 'feasibility'],
   'risk-auditor': ['safety', 'risk-analysis'],
   evaluator: ['evaluation', 'rubric'],
@@ -22,6 +25,11 @@ function assignRoles(blueprint, profiles, customRoles = {}) {
     'research',
     'innovation',
     'adversarial-review',
+    'candidate-challenge',
+    'defense',
+    'rebuttal',
+    'evidence-challenge',
+    'fact-checking',
     'evaluation',
     'synthesis'
   ]);
@@ -117,11 +125,21 @@ async function callRoleProvider({
   jobId,
   stageType,
   request,
+  excludedProviderIds = [],
+  allowExcludedFallback = false,
   onFailure
 }) {
-  const candidates = providerCandidatesForRole(rolePlan, role, fallbackProviderId);
+  const excluded = new Set(excludedProviderIds);
+  const candidates = providerCandidatesForRole(rolePlan, role, fallbackProviderId)
+    .filter(providerId => !excluded.has(providerId));
+  const fallbackCandidates = candidates.length
+    ? candidates
+    : allowExcludedFallback && fallbackProviderId
+      ? [fallbackProviderId]
+      : [];
+  const usedFallback = fallbackCandidates.length > 0 && candidates.length === 0;
   let lastError;
-  for (const providerId of candidates) {
+  for (const providerId of fallbackCandidates) {
     const started = Date.now();
     try {
       const response = await callProvider(providerId, request);
@@ -129,7 +147,15 @@ async function callRoleProvider({
         db, jobId, role, providerId, stageType, 'succeeded',
         Date.now() - started, null
       );
-      return { response, providerId, reassigned: providerId !== candidates[0] };
+      return {
+        response,
+        providerId,
+        reassigned: providerId !== fallbackCandidates[0],
+        independent: !excluded.has(providerId),
+        limitation: usedFallback
+          ? 'No non-generating provider was available; evaluator independence is limited.'
+          : null
+      };
     } catch (error) {
       lastError = error;
       recordRolePerformance(

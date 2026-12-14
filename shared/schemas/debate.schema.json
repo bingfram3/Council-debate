@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "council/debate.schema.json",
+  "type": "object",
+  "required": ["challenge", "defense", "rebuttal", "minority_report", "unresolved", "resolved", "meaningful_objections"],
+  "additionalProperties": false,
+  "properties": {
+    "challenge": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "objection", "severity", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "objection": { "type": "string", "minLength": 1 },
+          "severity": { "enum": ["low", "medium", "high", "critical"] },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "defense": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "response", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "response": { "type": "string" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "rebuttal": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "response", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "response": { "type": "string" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "minority_report": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "reason", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "reason": { "type": "string" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "objection", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "objection": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "resolved": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "objection", "resolution", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "objection": { "type": "string" },
+          "resolution": { "type": "string" },
+          "evidence": { "type": "string" }
+        }
+      }
+    },
+    "meaningful_objections": { "type": "integer", "minimum": 0 }
+  }
+}

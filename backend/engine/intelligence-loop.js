@@ -9,12 +9,31 @@ const {
   callRoleProvider
 } = require('../intelligence/role-manager');
 const { scheduleSubtasks } = require('./subtask-scheduler');
-const { saveFactCheck } = require('../intelligence/fact-checker');
+const {
+  normalizeFactCheck,
+  saveFactCheck
+} = require('../intelligence/fact-checker');
 const { buildSpecWorkflow } = require('./build-spec');
 const { parseAndRepair } = require('../security/structured-output');
 const { createExecutionPlan } = require('./adaptive-planner');
+const {
+  normalizeDebate,
+  saveDebateRound,
+  debateStoppingReason
+} = require('../intelligence/debate-engine');
+const {
+  createTaskRubric,
+  normalizeEvaluation,
+  calculateWeightedScore,
+  evaluateDisagreement,
+  selectWinningCandidate,
+  saveEvaluatorRun
+} = require('../intelligence/evaluation-engine');
 const { normalizeResearchPlan, searchProviders, buildQueryAssignments } = require('../research/research-planner');
-const { normalizeSearchResponse } = require('../research/search-adapters');
+const {
+  normalizeSearchResponse,
+  analyzeSourceEvidence
+} = require('../research/search-adapters');
 
 const LENSES = [
   ['practical', 'Practical best-practice baseline'],
@@ -887,6 +906,7 @@ Generate targeted queries that can change the decision. Mark unknowns as gaps.`,
       const assignments = buildQueryAssignments(researchPlan, profileList);
       const allSources = [];
       const queryErrors = [];
+      const querySourceAnalysis = [];
       for (const query of assignments) {
         const providerIds = query.providerIds;
         if (!providerIds.length) {
@@ -915,8 +935,26 @@ Only include sources actually returned by provider-native search. Do not invent 
               search: true
             }, db, jobId, queryStage);
             const normalized = normalizeSearchResponse(response);
+            const analysis = analyzeSourceEvidence(normalized.sources, query.query);
+            querySourceAnalysis.push(analysis);
+            if (!analysis.sources.length) {
+              saveResearchQuery(
+                db, jobId, query, providerId, 'memory-only',
+                [], 'Provider returned no retrieved source metadata.'
+              );
+              finishStage(db, queryStage, 'skipped', {
+                query: query.query,
+                sourceCount: 0,
+                providerMemoryOnly: true,
+                reason: 'Provider response contained no retrieved source metadata.'
+              }, null, {
+                reason: 'Provider response contained no retrieved source metadata.',
+                source: 'provider-native-search'
+              });
+              continue;
+            }
             const sourceRows = saveResearch(db, jobId, {
-              sources: normalized.sources,
+              sources: analysis.sources,
               claims: []
             }, {
               providerId,
@@ -950,6 +988,19 @@ Only include sources actually returned by provider-native search. Do not invent 
 
       const sourceIds = [...new Set(allSources.map(source => source.id))];
       const sourceRows = sourceIds.map(id => db.prepare('SELECT * FROM sources WHERE id=?').get(id));
+      const sourceAnalysis = {
+        sourceCount: sourceRows.length,
+        independentSourceCount: new Set(
+          sourceRows.map(source => source.independence_group).filter(Boolean)
+        ).size,
+        independenceGroups: [...new Set(
+          sourceRows.map(source => source.independence_group).filter(Boolean)
+        )],
+        queryAnalyses: querySourceAnalysis,
+        limitation: sourceRows.length
+          ? 'Independence is based on publisher/domain groups, not full provenance verification.'
+          : 'No retrieved sources were available.'
+      };
       const unresolvedQuestions = researchPlan.questions.filter(question =>
         !sourceRows.some(source =>
           source?.excerpt && source.excerpt.toLowerCase().includes(question.question.toLowerCase())
@@ -963,9 +1014,11 @@ Only include sources actually returned by provider-native search. Do not invent 
         );
       }
       research = {
-        status: queryErrors.length && !sourceIds.length ? 'failed' : 'succeeded',
+        status: sourceIds.length ? 'succeeded' : 'unavailable',
         providerMemoryOnly: sourceIds.length === 0,
         sources: sourceRows,
+        sourceRows,
+        sourceAnalysis,
         claims: [],
         questions: researchPlan.questions,
         queries: assignments,
@@ -975,11 +1028,35 @@ Only include sources actually returned by provider-native search. Do not invent 
           ? ['Retrieved sources are provider-native search results and still require independent verification.']
           : ['No retrieved sources were available; provider memory was not treated as evidence.']
       };
-      finishStage(db, researchStage, research.status === 'failed' ? 'failed' : 'succeeded', research);
+      finishStage(
+        db,
+        researchStage,
+        research.status === 'succeeded' ? 'succeeded' : 'skipped',
+        research,
+        null,
+        research.status === 'succeeded'
+          ? null
+          : {
+              reason: 'Provider-native search returned no retrieved source metadata.',
+              source: 'provider-native-search'
+            }
+      );
     }
 
     const factCheckStage = createStage(db, jobId, 'fact-check', 'fact-checker', researchProvider);
-    try {
+    if (research.providerMemoryOnly) {
+      finishStage(
+        db,
+        factCheckStage,
+        'skipped',
+        { providerMemoryOnly: true },
+        null,
+        {
+          reason: 'No retrieved sources were available; provider memory was not used as evidence.',
+          source: 'provider-native-search'
+        }
+      );
+    } else try {
       await ensureActive();
       const roleCall = await callRoleProvider({
         rolePlan,
@@ -989,8 +1066,8 @@ Only include sources actually returned by provider-native search. Do not invent 
           system: 'You are a rigorous fact-checker. Separate evidence, contradictions, and unverified claims. Return one JSON object only.',
           user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
 RESEARCH:\n${JSON.stringify(research)}
-Return {"claims":[{"claim":"","status":"supported|contradicted|partially_supported|unverified","source_urls":[],"rationale":""}],"contradictions":[],"unresolved":[]}
-Do not claim a source supports a statement unless the provided source excerpt supports it.`,
+Return {"claims":[{"claim":"","status":"supported|contradicted|partially_supported|unverified","source_urls":[],"rationale":"","date_context":"","version_context":"","source_independence":"independent|correlated|unknown","confidence_score":0.0}],"contradictions":[{"claim":"","conflicting_claim":"","source_urls":[],"explanation":"","status":"open"}],"unresolved":[{"claim":"","question":"","reason":"","additional_query":""}]}
+Do not claim a source supports a statement unless the provided source excerpt supports it. Check dates and versions when they matter. Preserve contradictions and unresolved claims.`,
           temperature: 0,
           timeoutMs: 45000
         }, db, jobId, factCheckStage),
@@ -1000,8 +1077,134 @@ Do not claim a source supports a statement unless the provided source excerpt su
       });
       db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, factCheckStage);
       const response = roleCall.response;
-      factCheck = parseJson(response.text) || factCheck;
-      saveFactCheck(db, jobId, factCheck, research.sourceRows || []);
+      factCheck = await parseStructuredResponse({
+        text: response.text,
+        schemaName: 'factCheck',
+        normalize: normalizeFactCheck,
+        providerManager,
+        providerId: roleCall.providerId,
+        db,
+        jobId,
+        stageId: factCheckStage,
+        repairInstruction: 'Return claims, contradictions, and unresolved items with the exact required fields.'
+      });
+      const factCheckSummary = saveFactCheck(
+        db,
+        jobId,
+        factCheck,
+        research.sourceRows || [],
+        factCheckStage
+      );
+
+      for (const unresolved of factCheck.unresolved || []) {
+        const unresolvedRow = db.prepare(`
+          SELECT id FROM unresolved_claims
+          WHERE job_id=? AND question=? AND status='open'
+          ORDER BY created_at DESC LIMIT 1
+        `).get(jobId, unresolved.question);
+        const additionalProvider = searchableProfiles[0]?.id;
+        if (!additionalProvider || !unresolvedRow) continue;
+        const additionalStage = createStage(
+          db,
+          jobId,
+          'additional-research',
+          'fact-checker',
+          additionalProvider
+        );
+        try {
+          await ensureActive();
+          const additionalResponse = await callProvider(
+            providerManager,
+            additionalProvider,
+            {
+              system: 'You are a targeted fact-check researcher. Return source metadata only for retrieved evidence.',
+              user: `ADDITIONAL QUERY:\n${unresolved.additional_query}
+CLAIM:\n${unresolved.claim}
+QUESTION:\n${unresolved.question}
+Return {"sources":[{"url":"","title":"","publisher":"","published_at":"","excerpt":"","source_type":"","relevance_score":0.0,"independence_group":""}],"gaps":[]}
+Do not invent URLs or claim provider memory is retrieved evidence.`,
+              temperature: 0,
+              timeoutMs: 45000,
+              search: true
+            },
+            db,
+            jobId,
+            additionalStage
+          );
+          const normalized = normalizeSearchResponse(additionalResponse);
+          const analysis = analyzeSourceEvidence(normalized.sources, unresolved.additional_query);
+          const additionalSources = saveResearch(
+            db,
+            jobId,
+            { sources: analysis.sources, claims: [] },
+            {
+              providerId: additionalProvider,
+              queryId: unresolvedRow.id,
+              retrievedVia: 'additional-research'
+            }
+          );
+          saveResearchQuery(
+            db,
+            jobId,
+            {
+              question_id: unresolvedRow.id,
+              query: unresolved.additional_query
+            },
+            additionalProvider,
+            additionalSources.sourceCount ? 'succeeded' : 'memory-only',
+            additionalSources.sourceRows.map(source => source.id),
+            additionalSources.sourceCount
+              ? null
+              : 'No retrieved source metadata was returned.'
+          );
+          db.prepare(`
+            UPDATE unresolved_claims
+            SET status=?, resolved_at=?, additional_query_json=? WHERE id=? AND job_id=?
+          `).run(
+            additionalSources.sourceCount ? 'resolved' : 'open',
+            additionalSources.sourceCount ? now() : null,
+            JSON.stringify({
+              query: unresolved.additional_query,
+              source_ids: additionalSources.sourceRows.map(source => source.id)
+            }),
+            unresolvedRow.id,
+            jobId
+          );
+          finishStage(
+            db,
+            additionalStage,
+            additionalSources.sourceCount ? 'succeeded' : 'skipped',
+            {
+              sourceCount: additionalSources.sourceCount,
+              providerMemoryOnly: normalized.providerMemoryOnly
+            },
+            null,
+            additionalSources.sourceCount
+              ? null
+              : {
+                  reason: 'Additional search returned no retrieved source metadata.',
+                  source: 'provider-native-search'
+                }
+          );
+        } catch (error) {
+          saveResearchQuery(
+            db,
+            jobId,
+            {
+              question_id: unresolvedRow.id,
+              query: unresolved.additional_query
+            },
+            additionalProvider,
+            'failed',
+            [],
+            error.message
+          );
+          finishStage(db, additionalStage, 'failed', null, {
+            code: error.code || 'SEARCH_FAILED',
+            message: error.message
+          });
+        }
+      }
       finishStage(db, factCheckStage, 'succeeded', factCheck);
     } catch (error) {
       finishStage(db, factCheckStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
@@ -1051,16 +1254,16 @@ Use a numeric arithmetic expression for an important test if one exists; otherwi
     finishStage(db, experimentStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
   }
 
-  const challengeProvider = providerForRole(rolePlan, 'skeptic', providers[0]);
+  const challengeProvider = providerForRole(rolePlan, 'challenger', providers[0]);
   const challengeStage = executionPlan.stages.challenge.required
-    ? createStage(db, jobId, 'challenge', 'skeptic', challengeProvider)
+    ? createStage(db, jobId, 'challenge', 'challenger', challengeProvider)
     : null;
   let challenge = resume ? completedStageOutput(db, jobId, 'challenge') : null;
   if (!challenge && challengeStage) try {
     await ensureActive();
     const roleCall = await callRoleProvider({
       rolePlan,
-      role: 'skeptic',
+      role: 'challenger',
       fallbackProviderId: providers[0],
       callProvider: providerId => callProvider(providerManager, providerId, {
         system: 'You are an independent skeptical challenger. Return one JSON object only.',
@@ -1087,22 +1290,193 @@ Return {"flaws":[{"candidate_id":"","flaw":"","severity":1}],"contradictions":[]
     ? createStage(db, jobId, 'debate', 'defender', providers[0])
     : null;
   let debate = resume ? completedStageOutput(db, jobId, 'debate') : null;
-  if (!debate && debateStage) try {
-    await ensureActive();
-    const response = await callProvider(providerManager, providers[0], {
-      system: 'You are a candidate defender and rebuttal writer. Return one JSON object only.',
-      user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
+  if (!debate && debateStage) {
+    const rounds = [];
+    const maxRounds = depth >= 3 ? 3 : 1;
+    for (let roundNumber = 1; roundNumber <= maxRounds; roundNumber += 1) {
+      try {
+        await ensureActive();
+        const challengerProvider = providerForRole(rolePlan, 'challenger', providers[0]);
+        const defenderProvider = providerForRole(rolePlan, 'defender', providers[1] || providers[0]);
+        const challengerCall = await callRoleProvider({
+          rolePlan,
+          role: 'challenger',
+          fallbackProviderId: challengerProvider,
+          callProvider: providerId => callProvider(providerManager, providerId, {
+            system: 'You are a candidate-specific challenger. Return one JSON object only.',
+            user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
 CANDIDATES:\n${JSON.stringify(candidates)}
-CHALLENGE:\n${JSON.stringify(challenge)}
-Return {"defense":[{"candidate_id":"","response":""}],"rebuttal":[],"minority_report":[],"unresolved":[]}
-Do not use rhetoric to replace evidence. Preserve unresolved objections.`,
-      temperature: 0.2,
-      timeoutMs: 45000
-    }, db, jobId, debateStage);
-    debate = parseJson(response.text) || debate;
+PRIOR DEBATE:\n${JSON.stringify(rounds)}
+ROUND:\n${roundNumber}
+Return {"challenge":[{"candidate_id":"","objection":"","severity":"medium","evidence":""}],"meaningful_objections":0}
+Identify only substantive, new objections. Do not repeat prior objections.`,
+            temperature: 0.2,
+            timeoutMs: 45000
+          }, db, jobId, debateStage),
+          db,
+          jobId,
+          stageType: 'debate-challenge'
+        });
+        const evidenceCall = await callRoleProvider({
+          rolePlan,
+          role: 'evidence-challenger',
+          fallbackProviderId: challengerProvider,
+          callProvider: providerId => callProvider(providerManager, providerId, {
+            system: 'You are an evidence challenger. Verify disputed factual claims and identify source conflicts. Return one JSON object only.',
+            user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
+CHALLENGE:\n${challengerCall.response.text}
+RESEARCH:\n${JSON.stringify(research)}
+FACT CHECK:\n${JSON.stringify(factCheck)}
+Return {"challenge":[{"candidate_id":"","objection":"","severity":"medium","evidence":""}],"meaningful_objections":0}
+Challenge only claims whose evidence is weak, contradictory, dated, version-sensitive, or independently unverified.`,
+            temperature: 0,
+            timeoutMs: 45000
+          }, db, jobId, debateStage),
+          db,
+          jobId,
+          stageType: 'debate-evidence'
+        });
+        let disputedEvidence = [];
+        try {
+          const disputedClaims = [
+            ...parseJson(challengerCall.response.text)?.challenge || [],
+            ...parseJson(evidenceCall.response.text)?.challenge || []
+          ].map(item => item.objection).filter(Boolean);
+          if (disputedClaims.length) {
+            const researchCall = await callRoleProvider({
+              rolePlan,
+              role: 'researcher',
+              fallbackProviderId: providers[0],
+              callProvider: providerId => callProvider(providerManager, providerId, {
+                system: 'You are a provider-native disputed-claim researcher. Return source metadata only for retrieved evidence.',
+                user: `DISPUTED CLAIMS:\n${JSON.stringify(disputedClaims)}
+Return {"sources":[{"url":"","title":"","publisher":"","published_at":"","excerpt":"","source_type":"","relevance_score":0.0,"independence_group":""}],"gaps":[]}
+Do not invent URLs or present provider memory as retrieved evidence.`,
+                temperature: 0,
+                timeoutMs: 45000,
+                search: true
+              }, db, jobId, debateStage),
+              db,
+              jobId,
+              stageType: 'debate-research'
+            });
+            const normalized = normalizeSearchResponse(researchCall.response);
+            const analysis = analyzeSourceEvidence(
+              normalized.sources,
+              disputedClaims.join(' ')
+            );
+            disputedEvidence = saveResearch(
+              db,
+              jobId,
+              { sources: analysis.sources, claims: [] },
+              {
+                providerId: researchCall.providerId,
+                queryId: `debate-${roundNumber}`,
+                retrievedVia: 'debate-dispute-research'
+              }
+            ).sourceRows;
+          }
+        } catch (error) {
+          recordFailure(db, jobId, debateStage, 'debate-dispute-research', error);
+        }
+        const defenderCall = await callRoleProvider({
+          rolePlan,
+          role: 'defender',
+          fallbackProviderId: defenderProvider,
+          callProvider: providerId => callProvider(providerManager, providerId, {
+            system: 'You are a candidate defender. Respond with evidence or revise the proposal. Return one JSON object only.',
+            user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
+CANDIDATES:\n${JSON.stringify(candidates)}
+CHALLENGE:\n${challengerCall.response.text}
+DISPUTED EVIDENCE:\n${JSON.stringify(disputedEvidence)}
+Return {"defense":[{"candidate_id":"","response":"","evidence":""}],"rebuttal":[{"candidate_id":"","response":"","evidence":""}],"minority_report":[{"candidate_id":"","reason":"","evidence":""}],"unresolved":[{"candidate_id":"","objection":"","reason":""}],"resolved":[{"candidate_id":"","objection":"","resolution":"","evidence":""}],"meaningful_objections":0}
+Preserve unresolved objections. Do not use rhetoric to replace evidence.`,
+            temperature: 0.2,
+            timeoutMs: 45000
+          }, db, jobId, debateStage),
+          db,
+          jobId,
+          stageType: 'debate-defense'
+        });
+        const challengeOutput = await parseStructuredResponse({
+          text: challengerCall.response.text,
+          schemaName: 'debate',
+          normalize: normalizeDebate,
+          providerManager,
+          providerId: challengerCall.providerId,
+          db,
+          jobId,
+          stageId: debateStage,
+          repairInstruction: 'Return challenge, defense, rebuttal, minority_report, unresolved, and meaningful_objections.'
+        });
+        const evidenceOutput = await parseStructuredResponse({
+          text: evidenceCall.response.text,
+          schemaName: 'debate',
+          normalize: normalizeDebate,
+          providerManager,
+          providerId: evidenceCall.providerId,
+          db,
+          jobId,
+          stageId: debateStage,
+          repairInstruction: 'Return challenge, defense, rebuttal, minority_report, unresolved, resolved, and meaningful_objections.'
+        });
+        const defenseOutput = await parseStructuredResponse({
+          text: defenderCall.response.text,
+          schemaName: 'debate',
+          normalize: normalizeDebate,
+          providerManager,
+          providerId: defenderCall.providerId,
+          db,
+          jobId,
+          stageId: debateStage,
+          repairInstruction: 'Return challenge, defense, rebuttal, minority_report, unresolved, and meaningful_objections.'
+        });
+        const roundData = {
+          challenge: [
+            ...challengeOutput.challenge,
+            ...evidenceOutput.challenge
+          ],
+          defense: defenseOutput.defense,
+          rebuttal: defenseOutput.rebuttal,
+          minority_report: defenseOutput.minority_report,
+          unresolved: defenseOutput.unresolved,
+          resolved: defenseOutput.resolved,
+          meaningful_objections:
+            challengeOutput.meaningful_objections +
+            evidenceOutput.meaningful_objections
+        };
+        const stoppingReason = debateStoppingReason([...rounds, roundData], maxRounds);
+        saveDebateRound(db, jobId, roundNumber, {
+          challengerProviderId: challengerCall.providerId,
+          defenderProviderId: defenderCall.providerId,
+          debate: roundData,
+          status: 'succeeded',
+          stoppingReason
+        });
+        rounds.push(roundData);
+        if (stoppingReason) break;
+      } catch (error) {
+        finishStage(db, debateStage, 'failed', null, {
+          code: error.code || 'DEBATE_FAILED',
+          message: error.message
+        });
+        recordFailure(db, jobId, debateStage, 'debate', error);
+        break;
+      }
+    }
+    debate = {
+      rounds,
+      defense: rounds.flatMap(round => round.defense),
+      rebuttal: rounds.flatMap(round => round.rebuttal),
+      minority_report: rounds.flatMap(round => round.minority_report),
+      unresolved: rounds.flatMap(round => round.unresolved),
+      resolved: rounds.flatMap(round => round.resolved),
+      meaningful_objections: rounds.reduce(
+        (count, round) => count + round.meaningful_objections,
+        0
+      )
+    };
     finishStage(db, debateStage, 'succeeded', debate);
-  } catch (error) {
-    finishStage(db, debateStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
   }
 
   const evaluationProvider = providerForRole(rolePlan, 'evaluator', providers[providers.length - 1]);
@@ -1110,18 +1484,32 @@ Do not use rhetoric to replace evidence. Preserve unresolved objections.`,
   let evaluation = resume ? completedStageOutput(db, jobId, 'evaluate') : null;
   if (!evaluation) try {
     await ensureActive();
-    const blindCandidates = [...candidates].sort(() => Math.random() - 0.5);
-    const rubric = {
-      correctness: 0.35,
-      completeness: 0.25,
-      feasibility: 0.2,
-      innovation: 0.1,
-      safety: 0.1
-    };
+    const candidateProviderIds = candidates.map(candidate => candidate.provider_id).filter(Boolean);
+    const blindCandidates = candidates
+      .map(candidate => ({
+        id: candidate.id,
+        title: candidate.title,
+        approach: candidate.approach,
+        method: candidate.method,
+        principle: candidate.principle,
+        difference_from_known_approaches: candidate.difference_from_known_approaches,
+        feasibility: candidate.feasibility,
+        evidence: candidate.evidence,
+        assumptions: candidate.assumptions,
+        advantages: candidate.advantages,
+        weaknesses: candidate.weaknesses,
+        risks: candidate.risks,
+        tests_needed: candidate.tests_needed,
+        novelty_status: candidate.novelty_status
+      }))
+      .sort(() => crypto.randomInt(0, 2) - 0.5);
+    const rubric = createTaskRubric(blueprint);
     const roleCall = await callRoleProvider({
       rolePlan,
       role: 'evaluator',
       fallbackProviderId: providers[providers.length - 1],
+      excludedProviderIds: candidateProviderIds,
+      allowExcludedFallback: true,
       callProvider: providerId => callProvider(providerManager, providerId, {
         system: 'You are an independent evaluator. Score only against the task blueprint. Return one JSON object only.',
         user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
@@ -1131,7 +1519,7 @@ DEBATE:\n${JSON.stringify(debate)}
 RESEARCH:\n${JSON.stringify(research)}
 FACT CHECK:\n${JSON.stringify(factCheck)}
 EXPERIMENT:\n${JSON.stringify(experiment)}
-Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","correctness":0,"completeness":0,"feasibility":0,"innovation":0,"safety":0,"rationale":"","uncertainty":""}],"winner_id":"","minority_notes":[]}`,
+Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores":{"correctness":0},"weighted_score":0,"rationale":"","uncertainty":"","evidence_status":"unverified"}],"winner_id":"","minority_notes":[],"disagreement":{"level":"medium","reason":"","candidate_ids":[]},"acceptance_threshold":7}`,
         temperature: 0,
         timeoutMs: 45000
       }, db, jobId, evaluationStage),
@@ -1141,9 +1529,44 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","correct
     });
     db.prepare('UPDATE stages SET provider_id=? WHERE id=?').run(roleCall.providerId, evaluationStage);
     const response = roleCall.response;
-    evaluation = parseJson(response.text);
-    if (!evaluation?.scores || !Array.isArray(evaluation.scores)) throw Object.assign(new Error('Evaluation returned invalid structured data.'), { code: 'INVALID_RESPONSE' });
-    saveEvaluation(db, jobId, evaluation, evaluationProvider);
+    evaluation = await parseStructuredResponse({
+      text: response.text,
+      schemaName: 'evaluationOutput',
+      normalize: normalizeEvaluation,
+      providerManager,
+      providerId: roleCall.providerId,
+      db,
+      jobId,
+      stageId: evaluationStage,
+      repairInstruction: 'Return the exact rubric, scores, winner, minority notes, disagreement, and acceptance threshold.'
+    });
+    evaluation.rubric = rubric;
+    evaluation.scores = evaluation.scores.map(score => ({
+      ...score,
+      weighted_score: calculateWeightedScore(score, rubric)
+    }));
+    evaluation.disagreement = evaluateDisagreement(evaluation.scores);
+    const selection = selectWinningCandidate(
+      evaluation.scores,
+      evaluation.acceptance_threshold
+    );
+    evaluation.winner_id = selection.winnerId;
+    evaluation.selection_reason = selection.reason;
+    saveEvaluation(db, jobId, evaluation, roleCall.providerId);
+    saveEvaluatorRun(db, jobId, {
+      providerId: roleCall.providerId,
+      modelId: providerManager.getProfile(roleCall.providerId)?.modelId,
+      rubric,
+      candidateOrder: blindCandidates.map(candidate => candidate.id),
+      scores: evaluation.scores,
+      disagreement: evaluation.disagreement,
+      minorityNotes: evaluation.minority_notes,
+      acceptanceThreshold: evaluation.acceptance_threshold,
+      selectionReason: selection.reason,
+      independent: roleCall.independent,
+      limitation: roleCall.limitation,
+      status: 'succeeded'
+    });
     finishStage(db, evaluationStage, 'succeeded', evaluation);
   } catch (error) {
     finishStage(db, evaluationStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });

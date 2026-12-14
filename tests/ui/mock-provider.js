@@ -28,6 +28,8 @@ function startMockProvider() {
         const system = isGemini
           ? payload.systemInstruction?.parts?.[0]?.text || ''
           : payload.messages?.[0]?.content || '';
+        const candidateText = user.split('CANDIDATES:\n')[1]?.split('\nCHALLENGE')[0] || '';
+        const candidateIds = [...candidateText.matchAll(/"id":"([^"]+)"/g)].map(match => match[1]);
         let content;
         if (system.includes('task analyzer')) {
           content = JSON.stringify({
@@ -108,10 +110,39 @@ function startMockProvider() {
               claim: 'A bounded workflow can be verified.',
               status: 'supported',
               source_urls: ['https://example.com/research'],
-              rationale: 'The retrieved source excerpt supports the claim.'
+              rationale: 'The retrieved source excerpt supports the claim.',
+              date_context: '2026-01-01',
+              version_context: 'v1',
+              source_independence: 'unknown',
+              confidence_score: 0.9
             }],
-            contradictions: [],
-            unresolved: []
+            contradictions: [{
+              claim: 'A bounded workflow can be verified.',
+              conflicting_claim: 'A bounded workflow cannot be verified.',
+              source_urls: ['https://example.com/research'],
+              explanation: 'The two claims disagree on whether the workflow can be verified.',
+              status: 'open'
+            }],
+            unresolved: [{
+              claim: 'A bounded workflow can be verified.',
+              question: 'Which current source independently verifies the workflow?',
+              reason: 'The current source is a single publisher.',
+              additional_query: 'independent bounded workflow verification source'
+            }]
+          });
+        } else if (system.includes('targeted fact-check researcher')) {
+          content = JSON.stringify({
+            sources: [{
+              url: 'https://independent.example.org/verify',
+              title: 'Independent verification',
+              publisher: 'Independent Example',
+              published_at: '2026-01-02',
+              excerpt: 'A bounded workflow can be verified independently.',
+              source_type: 'retrieved',
+              relevance_score: 0.95,
+              independence_group: 'independent.example.org'
+            }],
+            gaps: []
           });
         } else if (system.includes('research analyst')) {
           content = JSON.stringify({
@@ -144,11 +175,76 @@ function startMockProvider() {
             missing_evidence: [],
             minority_report: []
           });
+        } else if (system.includes('candidate-specific challenger')) {
+          content = JSON.stringify({
+            challenge: [{
+              candidate_id: candidateIds[0] || '',
+              objection: 'The proposal needs a reproducible verification check.',
+              severity: 'medium',
+              evidence: 'The task requires measurable verification.'
+            }],
+            defense: [],
+            rebuttal: [],
+            minority_report: [],
+            unresolved: [],
+            meaningful_objections: 0
+          });
+        } else if (system.includes('candidate defender')) {
+          content = JSON.stringify({
+            challenge: [],
+            defense: [{
+              candidate_id: candidateIds[0] || '',
+              response: 'The proposal includes a reproducible smoke test.',
+              evidence: 'The candidate tests_needed field contains a smoke test.'
+            }],
+            rebuttal: [{
+              candidate_id: candidateIds[0] || '',
+              response: 'The objection is addressed by the explicit smoke test.',
+              evidence: 'The test can be reproduced.'
+            }],
+            minority_report: [{
+              candidate_id: candidateIds[1] || candidateIds[0] || '',
+              reason: 'The minority candidate preserves an alternative mechanism.',
+              evidence: 'The candidate has a distinct exploration lens.'
+            }],
+            unresolved: [{
+              candidate_id: candidateIds[0] || '',
+              objection: 'External provider availability remains unknown.',
+              reason: 'A live provider test was not performed.'
+            }],
+            meaningful_objections: 0
+          });
         } else if (system.includes('independent evaluator')) {
           content = JSON.stringify({
-            scores: [],
-            winner_id: null,
-            minority_notes: []
+            rubric: {
+              correctness: 0.35,
+              completeness: 0.25,
+              feasibility: 0.2,
+              innovation: 0.1,
+              safety: 0.1
+            },
+            scores: candidateIds.slice(0, 3).map((candidateId, index) => ({
+              candidate_id: candidateId,
+              scores: {
+                correctness: index === 0 ? 9 : 8,
+                completeness: 8,
+                feasibility: index === 1 ? 9 : 8,
+                innovation: 7,
+                safety: 9
+              },
+              weighted_score: 0,
+              rationale: `Candidate ${candidateId} was scored against the task rubric.`,
+              uncertainty: 'Live provider behavior remains untested.',
+              evidence_status: index === 0 ? 'verified' : 'partially_verified'
+            })),
+            winner_id: candidateIds[0] || null,
+            minority_notes: ['A minority candidate has stronger feasibility evidence.'],
+            disagreement: {
+              level: 'low',
+              reason: 'The weighted scores are close.',
+              candidate_ids: candidateIds.slice(0, 2)
+            },
+            acceptance_threshold: 7
           });
         } else if (system.includes('targeted improvement agent')) {
           content = JSON.stringify({

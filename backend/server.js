@@ -121,6 +121,18 @@ app.get('/api/health', async () => ({
   providerKeyFile: 'plaintext-local-file'
 }));
 
+app.get('/api/jobs/:id/debate-rounds', async (request) => ({
+  debateRounds: db.prepare(
+    'SELECT * FROM debate_rounds WHERE job_id=? ORDER BY round_number'
+  ).all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/evaluator-runs', async (request) => ({
+  evaluatorRuns: db.prepare(
+    'SELECT * FROM evaluator_runs WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
 app.get('/api/providers', async () => ({
   providers: providerManager.list(),
   presets: providerManager.presets()
@@ -363,6 +375,36 @@ app.get('/api/jobs/:id/benchmark-runs', async (request) => ({
   benchmarkRuns: db.prepare('SELECT * FROM benchmark_runs WHERE job_id=? ORDER BY created_at').all(request.params.id)
 }));
 
+app.get('/api/jobs/:id/research-queries', async (request) => ({
+  researchQueries: db.prepare(
+    'SELECT * FROM research_queries WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/research-gaps', async (request) => ({
+  researchGaps: db.prepare(
+    'SELECT * FROM research_gaps WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/fact-check-runs', async (request) => ({
+  factCheckRuns: db.prepare(
+    'SELECT * FROM fact_check_runs WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/contradictions', async (request) => ({
+  contradictions: db.prepare(
+    'SELECT * FROM claim_contradictions WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/unresolved-claims', async (request) => ({
+  unresolvedClaims: db.prepare(
+    'SELECT * FROM unresolved_claims WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
 app.get('/api/jobs/:id/failure-records', async (request) => ({
   failureRecords: db.prepare('SELECT * FROM failure_records WHERE job_id=? ORDER BY created_at').all(request.params.id)
 }));
@@ -550,6 +592,9 @@ app.post('/api/restore', async (request, reply) => {
   }
   const tables = [
     'schema_migrations', 'sessions', 'jobs', 'stages', 'candidates', 'sources',
+    'research_queries', 'research_gaps', 'fact_check_runs',
+    'debate_rounds', 'evaluator_runs',
+    'claim_contradictions', 'unresolved_claims',
     'claims', 'experiments', 'evaluations', 'decisions', 'usage',
     'exploration_runs', 'candidate_relationships', 'requirement_coverage',
     'job_events', 'tool_runs', 'approvals', 'provider_profiles', 'settings',
@@ -826,6 +871,13 @@ app.post('/api/export', async (request) => {
     stages: db.prepare('SELECT * FROM stages WHERE job_id=?').all(job.id),
     candidates: db.prepare('SELECT * FROM candidates WHERE job_id=?').all(job.id),
     sources: db.prepare('SELECT * FROM sources WHERE job_id=?').all(job.id),
+    researchQueries: db.prepare('SELECT * FROM research_queries WHERE job_id=?').all(job.id),
+    researchGaps: db.prepare('SELECT * FROM research_gaps WHERE job_id=?').all(job.id),
+    factCheckRuns: db.prepare('SELECT * FROM fact_check_runs WHERE job_id=?').all(job.id),
+    contradictions: db.prepare('SELECT * FROM claim_contradictions WHERE job_id=?').all(job.id),
+    unresolvedClaims: db.prepare('SELECT * FROM unresolved_claims WHERE job_id=?').all(job.id),
+    debateRounds: db.prepare('SELECT * FROM debate_rounds WHERE job_id=?').all(job.id),
+    evaluatorRuns: db.prepare('SELECT * FROM evaluator_runs WHERE job_id=?').all(job.id),
     claims: db.prepare('SELECT * FROM claims WHERE job_id=?').all(job.id),
     experiments: db.prepare('SELECT * FROM experiments WHERE job_id=?').all(job.id),
     evaluations: db.prepare('SELECT * FROM evaluations WHERE job_id=?').all(job.id),
@@ -895,10 +947,24 @@ app.post('/api/import', async (request, reply) => {
             ['id', 'job_id', 'parent_stage_id', 'stage_type', 'status', 'assigned_role', 'provider_id', 'model_id', 'input_json', 'output_json', 'started_at', 'finished_at', 'error_json']],
           ['candidates', 'candidates', '(id, job_id, parent_candidate_id, approach_family_id, title, approach, method, exploration_lens, originating_role, assumptions_json, advantages_json, weaknesses_json, risks_json, evidence_refs_json, tests_needed_json, novelty_assessment_json, evaluation_summary_json, status, created_at)',
             ['id', 'job_id', 'parent_candidate_id', 'approach_family_id', 'title', 'approach', 'method', 'exploration_lens', 'originating_role', 'assumptions_json', 'advantages_json', 'weaknesses_json', 'risks_json', 'evidence_refs_json', 'tests_needed_json', 'novelty_assessment_json', 'evaluation_summary_json', 'status', 'created_at']],
-          ['sources', 'sources', '(id, job_id, url, title, publisher, published_at, retrieved_at, excerpt, source_type, quality_notes)',
-            ['id', 'job_id', 'url', 'title', 'publisher', 'published_at', 'retrieved_at', 'excerpt', 'source_type', 'quality_notes']],
-          ['claims', 'claims', '(id, job_id, candidate_id, claim_text, verification_status, confidence_rationale, evidence_refs_json)',
-            ['id', 'job_id', 'candidate_id', 'claim_text', 'verification_status', 'confidence_rationale', 'evidence_refs_json']],
+          ['sources', 'sources', '(id, job_id, url, title, publisher, published_at, retrieved_at, excerpt, source_type, quality_notes, relevance_score, independence_group, source_hash, provider_id, query_id, retrieved_via, memory_only)',
+            ['id', 'job_id', 'url', 'title', 'publisher', 'published_at', 'retrieved_at', 'excerpt', 'source_type', 'quality_notes', 'relevance_score', 'independence_group', 'source_hash', 'provider_id', 'query_id', 'retrieved_via', 'memory_only']],
+          ['research_queries', 'researchQueries', '(id, job_id, question_id, query, provider_id, status, result_source_ids_json, error_summary, created_at, finished_at)',
+            ['id', 'job_id', 'question_id', 'query', 'provider_id', 'status', 'result_source_ids_json', 'error_summary', 'created_at', 'finished_at']],
+          ['research_gaps', 'researchGaps', '(id, job_id, question_id, question, status, reason, provider_ids_json, created_at, resolved_at)',
+            ['id', 'job_id', 'question_id', 'question', 'status', 'reason', 'provider_ids_json', 'created_at', 'resolved_at']],
+          ['fact_check_runs', 'factCheckRuns', '(id, job_id, stage_id, status, source_count, independent_source_count, date_checks_json, version_checks_json, contradiction_count, unresolved_count, created_at)',
+            ['id', 'job_id', 'stage_id', 'status', 'source_count', 'independent_source_count', 'date_checks_json', 'version_checks_json', 'contradiction_count', 'unresolved_count', 'created_at']],
+          ['claim_contradictions', 'contradictions', '(id, job_id, claim_id, conflicting_claim_id, source_ids_json, explanation, status, created_at)',
+            ['id', 'job_id', 'claim_id', 'conflicting_claim_id', 'source_ids_json', 'explanation', 'status', 'created_at']],
+          ['unresolved_claims', 'unresolvedClaims', '(id, job_id, claim_id, question, reason, status, additional_query_json, created_at, resolved_at)',
+            ['id', 'job_id', 'claim_id', 'question', 'reason', 'status', 'additional_query_json', 'created_at', 'resolved_at']],
+          ['debate_rounds', 'debateRounds', '(id, job_id, round_number, challenger_provider_id, defender_provider_id, challenge_json, defense_json, rebuttal_json, minority_report_json, unresolved_json, meaningful_objection_count, stopping_reason, status, created_at, finished_at)',
+            ['id', 'job_id', 'round_number', 'challenger_provider_id', 'defender_provider_id', 'challenge_json', 'defense_json', 'rebuttal_json', 'minority_report_json', 'unresolved_json', 'meaningful_objection_count', 'stopping_reason', 'status', 'created_at', 'finished_at']],
+          ['evaluator_runs', 'evaluatorRuns', '(id, job_id, evaluator_provider_id, evaluator_model_id, rubric_json, candidate_order_json, scores_json, disagreement_json, minority_report_json, acceptance_threshold, selection_reason, status, created_at, finished_at)',
+            ['id', 'job_id', 'evaluator_provider_id', 'evaluator_model_id', 'rubric_json', 'candidate_order_json', 'scores_json', 'disagreement_json', 'minority_report_json', 'acceptance_threshold', 'selection_reason', 'status', 'created_at', 'finished_at']],
+          ['claims', 'claims', '(id, job_id, candidate_id, claim_text, verification_status, confidence_rationale, evidence_refs_json, date_context, version_context, source_independence, confidence_score)',
+            ['id', 'job_id', 'candidate_id', 'claim_text', 'verification_status', 'confidence_rationale', 'evidence_refs_json', 'date_context', 'version_context', 'source_independence', 'confidence_score']],
           ['experiments', 'experiments', '(id, job_id, candidate_id, hypothesis, method, inputs_json, expected_result, actual_result, status, logs_ref, created_at, finished_at)',
             ['id', 'job_id', 'candidate_id', 'hypothesis', 'method', 'inputs_json', 'expected_result', 'actual_result', 'status', 'logs_ref', 'created_at', 'finished_at']],
           ['evaluations', 'evaluations', '(id, job_id, candidate_id, evaluator_id, rubric_json, score_json, reasoning_summary, created_at)',

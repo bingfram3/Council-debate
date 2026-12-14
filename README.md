@@ -46,8 +46,8 @@ npm audit --omit=dev
 
 ## Current limitations
 
-- The full specification is not complete. Steps 1–5 are implemented and verified; Step 6 is partially started and stopped.
-- Provider-native research planning and source adapters are in progress and have not completed full verification.
+- The full specification is not complete. Steps 1–7 are implemented and verified.
+- Provider-native research planning and source adapters are complete for the supported provider response shapes; live provider search behavior still requires real credentials.
 - Bubblewrap sandbox execution is implemented and unit-tested, but host-level penetration testing and portability across systems remain.
 - Approval records exist, but full scoped-autonomy enforcement and approval preview/rollback are incomplete.
 - Benchmark infrastructure is limited to repeatable local checks; held-out baselines and human review are not complete.
@@ -106,7 +106,7 @@ Status legend:
 - Unexplored-direction tracking
 - Solution-space UI
 
-### Step 6 — Complete research and source management — In progress / stopped
+### Step 6 — Complete research and source management — Done
 
 - Research planning and factual-question extraction
 - Query generation and multiple independent queries
@@ -119,8 +119,13 @@ Status legend:
 - Source-to-claim mapping
 - Provider-memory versus retrieved-evidence distinction
 - Search limitation disclosure
+- Research query and gap APIs
+- Provider-memory-only results are skipped rather than treated as retrieved evidence
+- Source relevance and publisher/domain independence analysis
+- Source and claim persistence with deduplicated source IDs
+- Research query/gap export and import preservation
 
-### Step 7 — Complete fact-checking and contradiction handling — Not started
+### Step 7 — Complete fact-checking and contradiction handling — Done
 
 - Claim extraction and classification
 - Contradiction detection
@@ -128,8 +133,15 @@ Status legend:
 - Unsupported claim flags
 - Confidence rationale and unresolved claims
 - Additional research for unresolved contradictions
+- Date and version context persistence
+- Source-independence inference
+- Contradiction and unresolved-claim records
+- Fact-check run summaries
+- Additional provider-native research for unresolved claims
+- Fact-check, contradiction, and unresolved-claim APIs
+- Export/import preservation
 
-### Step 8 — Complete multi-round debate and evaluation — Not started
+### Step 8 — Complete multi-round debate and evaluation — In progress
 
 - Blind draft collection
 - Candidate-specific challenger and defender
@@ -140,6 +152,13 @@ Status legend:
 - Blind candidate ordering
 - Task-specific weighted rubrics
 - Evaluator disagreement and acceptance thresholds
+- Persisted debate round records
+- Candidate-specific challenger and defender provider assignment
+- Structured challenge, defense, rebuttal, minority, and unresolved records
+- Task-specific rubrics and weighted scores
+- Blind candidate ordering
+- Evaluator disagreement and acceptance threshold records
+- Debate/evaluator API routes and UI display
 
 ### Step 9 — Complete improvement and regression handling — Not started
 

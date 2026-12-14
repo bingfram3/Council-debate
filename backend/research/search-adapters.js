@@ -59,4 +59,60 @@ function normalizeSearchResponse(response) {
   };
 }
 
-module.exports = { normalizeSource, extractProviderSources, normalizeSearchResponse };
+function scoreSourceRelevance(source, query) {
+  const queryTerms = new Set(
+    String(query || '').toLowerCase().match(/[a-z0-9]+/g) || []
+  );
+  const sourceTerms = new Set(
+    [
+      source.title,
+      source.publisher,
+      source.excerpt,
+      source.source_type
+    ].filter(Boolean).join(' ').toLowerCase().match(/[a-z0-9]+/g) || []
+  );
+  if (!queryTerms.size || !sourceTerms.size) return 0;
+  const overlap = [...queryTerms].filter(term => sourceTerms.has(term)).length;
+  return Number((overlap / queryTerms.size).toFixed(2));
+}
+
+function analyzeSourceEvidence(sources, query) {
+  const analyzed = (sources || []).map(source => {
+    const relevanceScore = scoreSourceRelevance(source, query);
+    const independenceGroup = source.independence_group ||
+      (() => {
+        try {
+          return new URL(source.url).hostname.toLowerCase();
+        } catch {
+          return source.publisher || 'unknown';
+        }
+      })();
+    return {
+      ...source,
+      relevance_score: relevanceScore,
+      independence_group: independenceGroup
+    };
+  }).sort((left, right) =>
+    (right.relevance_score || 0) - (left.relevance_score || 0)
+  );
+  const groups = new Set(analyzed.map(source => source.independence_group));
+  return {
+    sources: analyzed,
+    independentSourceCount: groups.size,
+    independenceGroups: [...groups],
+    sourceCount: analyzed.length,
+    limitation: analyzed.length > 1 && groups.size === 1
+      ? 'Multiple sources share one independence group; corroboration may be correlated.'
+      : analyzed.length
+        ? 'Source independence is based on publisher/domain groups, not provenance verification.'
+        : 'No retrieved sources were available.'
+  };
+}
+
+module.exports = {
+  normalizeSource,
+  extractProviderSources,
+  normalizeSearchResponse,
+  scoreSourceRelevance,
+  analyzeSourceEvidence
+};

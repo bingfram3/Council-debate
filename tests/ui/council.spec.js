@@ -155,20 +155,51 @@ test.describe.serial('Council UI and API', () => {
       const relationships = await (await fetch(`/api/jobs/${jobId}/relationships`)).json();
       const coverage = await (await fetch(`/api/jobs/${jobId}/requirement-coverage`)).json();
       const explorationRuns = await (await fetch(`/api/jobs/${jobId}/exploration-runs`)).json();
+      const researchQueries = await (await fetch(`/api/jobs/${jobId}/research-queries`)).json();
+      const researchGaps = await (await fetch(`/api/jobs/${jobId}/research-gaps`)).json();
+      const factCheckRuns = await (await fetch(`/api/jobs/${jobId}/fact-check-runs`)).json();
+      const contradictions = await (await fetch(`/api/jobs/${jobId}/contradictions`)).json();
+      const unresolvedClaims = await (await fetch(`/api/jobs/${jobId}/unresolved-claims`)).json();
       const stages = await (await fetch(`/api/jobs/${jobId}/stages`)).json();
-      return { sources, claims, experiments, subtasks, relationships, coverage, explorationRuns, stages, sessions, job };
+      return {
+        sources,
+        claims,
+        experiments,
+        subtasks,
+        relationships,
+        coverage,
+        explorationRuns,
+        researchQueries,
+        researchGaps,
+        factCheckRuns,
+        contradictions,
+        unresolvedClaims,
+        stages,
+        sessions,
+        job
+      };
     });
-    expect(records.sources.sources).toHaveLength(1);
-    expect(records.claims.claims).toHaveLength(1);
+    expect(records.sources.sources).toHaveLength(2);
+    expect(records.claims.claims).toHaveLength(2);
     expect(records.experiments.experiments).toHaveLength(1);
     expect(records.experiments.experiments[0].actual_result).toBe('4');
     expect(records.subtasks.subtasks).toHaveLength(1);
     expect(records.relationships.relationships.length).toBeGreaterThan(0);
     expect(records.coverage.coverage.length).toBeGreaterThan(0);
+    expect(records.researchQueries.researchQueries).toHaveLength(2);
+    expect(records.researchQueries.researchQueries[0].status).toBe('succeeded');
+    expect(records.researchGaps.researchGaps.length).toBeGreaterThan(0);
+    expect(records.factCheckRuns.factCheckRuns).toHaveLength(1);
+    expect(records.contradictions.contradictions).toHaveLength(1);
+    expect(records.unresolvedClaims.unresolvedClaims).toHaveLength(1);
     expect(records.explorationRuns.explorationRuns.length).toBeGreaterThanOrEqual(4);
     expect(records.job.session.settings.solutionSpace.convergence.converged).toBe(true);
     await expect(page.locator('#solution-space')).toContainText('Candidate pool is highly similar');
     await expect(page.locator('#solution-space')).toContainText('Exploration runs:');
+    await expect(page.locator('#research')).toContainText('Query succeeded');
+    await expect(page.locator('#research')).toContainText('Research gap open');
+    await expect(page.locator('#research')).toContainText('Contradiction open');
+    await expect(page.locator('#research')).toContainText('Unresolved resolved');
     await expect(page.locator('#subtasks')).toContainText('Define the local planner contract');
 
     await page.locator('#copy-answer').click();
@@ -245,6 +276,8 @@ test.describe.serial('Council UI and API', () => {
     await expect(page.locator('#stage-summary')).toContainText('improve');
     await expect(page.locator('#stage-summary')).toContainText('final-gate');
     await expect(page.locator('#stage-summary')).toContainText('final-gate · succeeded');
+    await expect(page.locator('#stage-summary')).toContainText('debate · succeeded');
+    await expect(page.locator('#stage-summary')).toContainText('evaluate · succeeded');
     const explorationCount = await page.evaluate(async () => {
       const sessions = await (await fetch('/api/sessions')).json();
       const sessionId = sessions.sessions.find(session => session.status === 'completed').id;
@@ -254,6 +287,24 @@ test.describe.serial('Council UI and API', () => {
       return stages.stages.filter(stage => stage.stage_type === 'explore').length;
     });
     expect(explorationCount).toBe(1);
+
+    const debateRecords = await page.evaluate(async () => {
+      const sessions = await (await fetch('/api/sessions')).json();
+      const sessionId = sessions.sessions.find(session => session.status === 'completed').id;
+      const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
+      const jobId = session.session.jobs[0].id;
+      const debateRounds = await (await fetch(`/api/jobs/${jobId}/debate-rounds`)).json();
+      const evaluatorRuns = await (await fetch(`/api/jobs/${jobId}/evaluator-runs`)).json();
+      return { debateRounds, evaluatorRuns };
+    });
+    expect(debateRecords.debateRounds.debateRounds).toHaveLength(1);
+    expect(debateRecords.debateRounds.debateRounds[0].stopping_reason)
+      .toBe('No meaningful new objection appeared.');
+    expect(debateRecords.evaluatorRuns.evaluatorRuns).toHaveLength(1);
+    expect(JSON.parse(debateRecords.evaluatorRuns.evaluatorRuns[0].candidate_order_json).length)
+      .toBeGreaterThan(0);
+    expect(JSON.parse(debateRecords.evaluatorRuns.evaluatorRuns[0].disagreement_json).level)
+      .toBe('none');
   });
 
   test('enforces provider and job API validation', async ({ page }) => {
@@ -406,6 +457,13 @@ test.describe.serial('Council UI and API', () => {
       const experimentResponse = await fetch(`/api/jobs/${jobId}/experiments`);
       const decisionResponse = await fetch(`/api/jobs/${jobId}/decisions`);
       const approvalResponse = await fetch(`/api/jobs/${jobId}/approvals`);
+      const researchQueryResponse = await fetch(`/api/jobs/${jobId}/research-queries`);
+      const researchGapResponse = await fetch(`/api/jobs/${jobId}/research-gaps`);
+      const factCheckRunResponse = await fetch(`/api/jobs/${jobId}/fact-check-runs`);
+      const contradictionResponse = await fetch(`/api/jobs/${jobId}/contradictions`);
+      const unresolvedResponse = await fetch(`/api/jobs/${jobId}/unresolved-claims`);
+      const debateRoundResponse = await fetch(`/api/jobs/${jobId}/debate-rounds`);
+      const evaluatorRunResponse = await fetch(`/api/jobs/${jobId}/evaluator-runs`);
       const pauseResponse = await fetch(`/api/jobs/${jobId}/pause`, {
         method: 'POST',
         headers: { 'x-council-token': token }
@@ -446,6 +504,13 @@ test.describe.serial('Council UI and API', () => {
         experimentStatus: experimentResponse.status,
         decisionStatus: decisionResponse.status,
         approvalStatus: approvalResponse.status,
+        researchQueryStatus: researchQueryResponse.status,
+        researchGapStatus: researchGapResponse.status,
+        factCheckRunStatus: factCheckRunResponse.status,
+        contradictionStatus: contradictionResponse.status,
+        unresolvedStatus: unresolvedResponse.status,
+        debateRoundStatus: debateRoundResponse.status,
+        evaluatorRunStatus: evaluatorRunResponse.status,
         pauseStatus: pauseResponse.status,
         resumeStatus: resumeResponse.status,
         exportStatus: exportResponse.status,
@@ -462,6 +527,13 @@ test.describe.serial('Council UI and API', () => {
     expect(archiveRoundTrip.experimentStatus).toBe(200);
     expect(archiveRoundTrip.decisionStatus).toBe(200);
     expect(archiveRoundTrip.approvalStatus).toBe(200);
+    expect(archiveRoundTrip.researchQueryStatus).toBe(200);
+    expect(archiveRoundTrip.researchGapStatus).toBe(200);
+    expect(archiveRoundTrip.factCheckRunStatus).toBe(200);
+    expect(archiveRoundTrip.contradictionStatus).toBe(200);
+    expect(archiveRoundTrip.unresolvedStatus).toBe(200);
+    expect(archiveRoundTrip.debateRoundStatus).toBe(200);
+    expect(archiveRoundTrip.evaluatorRunStatus).toBe(200);
     expect(archiveRoundTrip.pauseStatus).toBe(409);
     expect(archiveRoundTrip.resumeStatus).toBe(409);
     expect(archiveRoundTrip.exportStatus).toBe(200);

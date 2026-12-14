@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "council/evaluation-output.schema.json",
+  "type": "object",
+  "required": ["rubric", "scores", "winner_id", "minority_notes", "disagreement", "acceptance_threshold"],
+  "additionalProperties": false,
+  "properties": {
+    "rubric": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      }
+    },
+    "scores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["candidate_id", "scores", "weighted_score", "rationale", "uncertainty", "evidence_status"],
+        "additionalProperties": false,
+        "properties": {
+          "candidate_id": { "type": "string" },
+          "scores": {
+            "type": "object",
+            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 10 }
+          },
+          "weighted_score": { "type": "number", "minimum": 0, "maximum": 10 },
+          "rationale": { "type": "string" },
+          "uncertainty": { "type": "string" },
+          "evidence_status": { "enum": ["verified", "partially_verified", "unverified"] }
+        }
+      }
+    },
+    "winner_id": { "type": ["string", "null"] },
+    "minority_notes": { "type": "array", "items": { "type": "string" } },
+    "disagreement": {
+      "type": "object",
+      "required": ["level", "reason", "candidate_ids"],
+      "additionalProperties": false,
+      "properties": {
+        "level": { "enum": ["none", "low", "medium", "high"] },
+        "reason": { "type": "string" },
+        "candidate_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "acceptance_threshold": { "type": "number", "minimum": 0, "maximum": 10 }
+  }
+}

@@ -17,7 +17,9 @@ test('database migrations create the required Council records', () => {
       'experiments', 'evaluations', 'decisions', 'usage', 'exploration_runs',
       'candidate_relationships', 'requirement_coverage', 'job_events',
       'tool_runs', 'approvals', 'provider_profiles', 'role_assignments',
-      'role_performance'
+      'role_performance', 'research_queries', 'research_gaps',
+      'fact_check_runs', 'claim_contradictions', 'unresolved_claims',
+      'debate_rounds', 'evaluator_runs'
     ]) {
       assert.ok(tables.has(table), `missing ${table}`);
     }

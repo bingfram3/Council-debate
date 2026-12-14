@@ -4,6 +4,9 @@ const jobSchema = require('../../shared/schemas/job.schema.json');
 const providerConfigSchema = require('../../shared/schemas/provider-config.schema.json');
 const candidateSchema = require('../../shared/schemas/candidate.schema.json');
 const researchPlanSchema = require('../../shared/schemas/research-plan.schema.json');
+const factCheckSchema = require('../../shared/schemas/fact-check.schema.json');
+const debateSchema = require('../../shared/schemas/debate.schema.json');
+const evaluationOutputSchema = require('../../shared/schemas/evaluation-output.schema.json');
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 const validators = {
@@ -11,7 +14,10 @@ const validators = {
   job: ajv.compile(jobSchema),
   providerConfig: ajv.compile(providerConfigSchema),
   candidate: ajv.compile(candidateSchema),
-  researchPlan: ajv.compile(researchPlanSchema)
+  researchPlan: ajv.compile(researchPlanSchema),
+  factCheck: ajv.compile(factCheckSchema),
+  debate: ajv.compile(debateSchema),
+  evaluationOutput: ajv.compile(evaluationOutputSchema)
 };
 
 function validate(name, value) {
