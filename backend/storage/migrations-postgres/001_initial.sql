@@ -220,6 +220,13 @@ CREATE TABLE IF NOT EXISTS provider_profiles (
   updated_at TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS provider_secrets (
+  reference TEXT PRIMARY KEY,
+  secret TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value_json JSONB NOT NULL,

@@ -4,22 +4,22 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createLocalAccess } = require('../../backend/security/local-access');
-const { setSecret, getSecret, removeSecret, forgetAll } = require('../../backend/security/secrets');
+const { setSecretSync, getSecretSync, removeSecretSync, forgetAllSync } = require('../../backend/security/secrets');
 
 test('secret file stores opaque references and supports removal', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'council-secrets-'));
   const file = path.join(dir, 'providers.local.json');
   try {
-    setSecret(file, 'provider_test', 'super-secret-key');
-    assert.equal(getSecret(file, 'provider_test'), 'super-secret-key');
+    setSecretSync(file, 'provider_test', 'super-secret-key');
+    assert.equal(getSecretSync(file, 'provider_test'), 'super-secret-key');
     if (process.platform !== 'win32') {
       assert.equal(fs.statSync(file).mode & 0o777, 0o600);
     }
-    removeSecret(file, 'provider_test');
-    assert.equal(getSecret(file, 'provider_test'), null);
-    setSecret(file, 'provider_a', 'key-a-123456');
-    setSecret(file, 'provider_b', 'key-b-123456');
-    forgetAll(file);
+    removeSecretSync(file, 'provider_test');
+    assert.equal(getSecretSync(file, 'provider_test'), null);
+    setSecretSync(file, 'provider_a', 'key-a-123456');
+    setSecretSync(file, 'provider_b', 'key-b-123456');
+    forgetAllSync(file);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {});
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

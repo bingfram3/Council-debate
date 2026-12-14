@@ -1,6 +1,6 @@
 const crypto = require('node:crypto');
 const { ADAPTERS, PROVIDER_PRESETS, providerPreset } = require('./adapters');
-const { getSecret } = require('../security/secrets');
+const { getSecret, setSecret, removeSecret } = require('../security/secrets');
 
 class ProviderManager {
   constructor({ db, secretFile }) {
@@ -39,13 +39,14 @@ class ProviderManager {
     return this.withConcurrency(providerId, operation);
   }
 
-  list() {
-    return this.db.prepare(`
+  async list() {
+    const rows = await this.db.all(`
       SELECT id, provider_type, display_name, model_id, base_url,
              capability_snapshot_json, secret_reference, enabled,
              created_at, updated_at
       FROM provider_profiles ORDER BY created_at
-    `).all().map(row => {
+    `);
+    return rows.map(row => {
       const matchingPreset = Object.entries(PROVIDER_PRESETS).find(([, preset]) =>
         preset.baseUrl && preset.baseUrl === row.base_url
       );
@@ -57,7 +58,7 @@ class ProviderManager {
         modelId: row.model_id,
         baseUrl: row.base_url,
         capabilitySnapshot: row.capability_snapshot_json ? JSON.parse(row.capability_snapshot_json) : {},
-        configured: Boolean(row.secret_reference && getSecret(this.secretFile, row.secret_reference)),
+        configured: Boolean(row.secret_reference && getSecret(null, row.secret_reference)),
         persisted: true,
         enabled: Boolean(row.enabled),
         createdAt: row.created_at,
@@ -66,7 +67,7 @@ class ProviderManager {
     });
   }
 
-  upsertConfig({ id, providerType, displayName, modelId, baseUrl, capabilities }) {
+  async upsertConfig({ id, providerType, displayName, modelId, baseUrl, capabilities }) {
     const preset = providerPreset(providerType);
     if (!preset) throw Object.assign(new Error('Unknown provider type.'), { code: 'INVALID_PROVIDER' });
     if (!modelId || typeof modelId !== 'string') throw new Error('modelId is required.');
@@ -76,66 +77,61 @@ class ProviderManager {
     }
     const now = new Date().toISOString();
     const profileId = id || crypto.randomUUID();
-    const existing = this.db.prepare('SELECT id FROM provider_profiles WHERE id = ?').get(profileId);
+    const existing = await this.db.get('SELECT id FROM provider_profiles WHERE id = ?', profileId);
     const capabilitySnapshot = JSON.stringify(capabilities || {});
     if (existing) {
-      this.db.prepare(`
+      await this.db.run(`
         UPDATE provider_profiles
         SET provider_type=?, display_name=?, model_id=?, base_url=?, capability_snapshot_json=?, updated_at=?
         WHERE id=?
-      `).run(preset.type, displayName || preset.displayName, modelId, normalizedBase, capabilitySnapshot, now, profileId);
+      `, preset.type, displayName || preset.displayName, modelId, normalizedBase, capabilitySnapshot, now, profileId);
     } else {
-      this.db.prepare(`
+      await this.db.run(`
         INSERT INTO provider_profiles
           (id, provider_type, display_name, model_id, base_url, capability_snapshot_json,
            secret_reference, enabled, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
-      `).run(profileId, preset.type, displayName || preset.displayName, modelId, normalizedBase, capabilitySnapshot, now, now);
+      `, profileId, preset.type, displayName || preset.displayName, modelId, normalizedBase, capabilitySnapshot, now, now);
     }
     return profileId;
   }
 
-  setSecret(id, key) {
-    const profile = this.db.prepare('SELECT id, secret_reference FROM provider_profiles WHERE id=?').get(id);
+  async setSecret(id, key) {
+    const profile = await this.db.get('SELECT id, secret_reference FROM provider_profiles WHERE id=?', id);
     if (!profile) throw Object.assign(new Error('Provider not found.'), { code: 'NOT_FOUND' });
     const reference = profile.secret_reference || `provider_${crypto.randomUUID().replace(/-/g, '')}`;
-    const { setSecret } = require('../security/secrets');
-    setSecret(this.secretFile, reference, key);
+    await setSecret(this.db, this.secretFile, reference, key);
     if (!profile.secret_reference) {
-      this.db.prepare('UPDATE provider_profiles SET secret_reference=?, updated_at=? WHERE id=?')
-        .run(reference, new Date().toISOString(), id);
+      await this.db.run('UPDATE provider_profiles SET secret_reference=?, updated_at=? WHERE id=?', reference, new Date().toISOString(), id);
     }
   }
 
-  removeSecret(id) {
-    const profile = this.db.prepare('SELECT secret_reference FROM provider_profiles WHERE id=?').get(id);
+  async removeSecret(id) {
+    const profile = await this.db.get('SELECT secret_reference FROM provider_profiles WHERE id=?', id);
     if (!profile) throw Object.assign(new Error('Provider not found.'), { code: 'NOT_FOUND' });
     if (profile.secret_reference) {
-      const { removeSecret } = require('../security/secrets');
-      removeSecret(this.secretFile, profile.secret_reference);
-      this.db.prepare('UPDATE provider_profiles SET secret_reference=NULL, updated_at=? WHERE id=?')
-        .run(new Date().toISOString(), id);
+      await removeSecret(this.db, this.secretFile, profile.secret_reference);
+      await this.db.run('UPDATE provider_profiles SET secret_reference=NULL, updated_at=? WHERE id=?', new Date().toISOString(), id);
     }
   }
 
-  removeConfig(id) {
-    const profile = this.db.prepare('SELECT secret_reference FROM provider_profiles WHERE id=?').get(id);
+  async removeConfig(id) {
+    const profile = await this.db.get('SELECT secret_reference FROM provider_profiles WHERE id=?', id);
     if (!profile) throw Object.assign(new Error('Provider not found.'), { code: 'NOT_FOUND' });
     if (profile.secret_reference) {
-      const { removeSecret } = require('../security/secrets');
-      removeSecret(this.secretFile, profile.secret_reference);
+      await removeSecret(this.db, this.secretFile, profile.secret_reference);
     }
-    this.db.prepare('DELETE FROM provider_profiles WHERE id=?').run(id);
+    await this.db.run('DELETE FROM provider_profiles WHERE id=?', id);
   }
 
-  getProfile(id) {
-    const row = this.db.prepare(`
+  async getProfile(id) {
+    const row = await this.db.get(`
       SELECT id, provider_type, display_name, model_id, base_url,
              capability_snapshot_json, secret_reference, enabled
       FROM provider_profiles WHERE id=?
-    `).get(id);
+    `, id);
     if (!row) return null;
-    const key = row.secret_reference ? getSecret(this.secretFile, row.secret_reference) : null;
+    const key = row.secret_reference ? await getSecret(this.db, null, row.secret_reference) : null;
     return {
       id: row.id,
       providerType: row.provider_type,
@@ -149,7 +145,7 @@ class ProviderManager {
   }
 
   async call(id, request) {
-    const profile = this.getProfile(id);
+    const profile = await this.getProfile(id);
     if (!profile || !profile.enabled) throw Object.assign(new Error('Provider is not configured.'), { code: 'NOT_CONFIGURED' });
     if (!profile.key) throw Object.assign(new Error('Provider key is missing.'), { code: 'NOT_CONFIGURED' });
     const adapter = ADAPTERS[profile.providerType];
@@ -174,7 +170,7 @@ class ProviderManager {
       temperature: 0,
       timeoutMs: 20000
     });
-    return { ok: true, model: this.getProfile(id).modelId, response: response.text.slice(0, 40) };
+    return { ok: true, model: (await this.getProfile(id)).modelId, response: response.text.slice(0, 40) };
   }
 
   presets() {

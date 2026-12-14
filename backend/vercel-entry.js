@@ -545,22 +545,82 @@ function registerRoutes(app) {
   app.post('/api/backup', async () => {
     const backupDir = path.join(DATA_DIR, 'backups');
     fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
-    const file = path.join(backupDir, `council-${Date.now()}.sqlite`);
-    // Note: VACUUM INTO is SQLite-specific. For PostgreSQL, we'd use pg_dump or logical backup
-    // For now, skip actual backup in production
-    return { file: path.basename(file), createdAt: now() };
+    const timestamp = Date.now();
+    const fileName = `council-backup-${timestamp}.json`;
+    const file = path.join(backupDir, fileName);
+    
+    // Logical backup: export all tables as JSON
+    const tables = [
+      'sessions', 'jobs', 'stages', 'candidates', 'sources',
+      'research_queries', 'research_gaps', 'fact_check_runs',
+      'debate_rounds', 'evaluator_runs',
+      'claim_contradictions', 'unresolved_claims',
+      'claims', 'experiments', 'evaluations', 'decisions', 'usage',
+      'exploration_runs', 'candidate_relationships', 'requirement_coverage',
+      'job_events', 'tool_runs', 'approvals', 'provider_profiles', 'settings',
+      'subtasks', 'benchmark_runs', 'checkpoints', 'provider_secrets'
+    ];
+    
+    const backupData = { timestamp, tables: {} };
+    for (const table of tables) {
+      try {
+        backupData.tables[table] = await db.all(`SELECT * FROM ${table}`);
+      } catch (error) {
+        console.warn(`Backup warning: failed to backup table ${table}:`, error.message);
+        backupData.tables[table] = [];
+      }
+    }
+    
+    fs.writeFileSync(file, JSON.stringify(backupData, null, 2));
+    return { file: fileName, createdAt: now() };
   });
 
   app.post('/api/restore', async (request, reply) => {
     const fileName = request.body?.file;
-    if (!/^[a-zA-Z0-9_.-]+\.sqlite$/.test(fileName || '')) {
+    if (!/^[a-zA-Z0-9_.-]+\.json$/.test(fileName || '')) {
       return reply.code(400).send({ error: { code: 'INVALID_BACKUP', message: 'Invalid backup filename.' } });
     }
     const file = path.join(DATA_DIR, 'backups', fileName);
     if (!fs.existsSync(file)) {
       return reply.code(404).send({ error: { code: 'BACKUP_NOT_FOUND', message: 'Backup not found.' } });
     }
-    // Note: SQLite-specific restore. For PostgreSQL, we'd use pg_restore or logical restore
+    
+    const backupData = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const tables = Object.keys(backupData.tables);
+    
+    // Restore in dependency order
+    const restoreOrder = [
+      'sessions', 'jobs', 'provider_profiles', 'provider_secrets', 'settings',
+      'stages', 'candidates', 'sources',
+      'research_queries', 'research_gaps', 'fact_check_runs',
+      'debate_rounds', 'evaluator_runs',
+      'claim_contradictions', 'unresolved_claims',
+      'claims', 'experiments', 'evaluations', 'decisions', 'usage',
+      'exploration_runs', 'candidate_relationships', 'requirement_coverage',
+      'job_events', 'tool_runs', 'approvals', 'subtasks', 'benchmark_runs', 'checkpoints'
+    ];
+    
+    await db.transaction(async (tx) => {
+      for (const table of restoreOrder) {
+        if (!tables.includes(table)) continue;
+        const rows = backupData.tables[table];
+        if (!rows || !rows.length) continue;
+        
+        await tx.exec(`DELETE FROM ${table}`);
+        
+        if (rows.length > 0) {
+          const columns = Object.keys(rows[0]);
+          const placeholders = columns.map(() => '?').join(', ');
+          const insertSql = `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`;
+          
+          for (const row of rows) {
+            const values = columns.map(col => row[col]);
+            await tx.run(insertSql, ...values);
+          }
+        }
+      }
+    });
+    
     return { restored: true, file: fileName };
   });
 

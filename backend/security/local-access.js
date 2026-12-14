@@ -45,22 +45,49 @@ function createLocalAccess(host, port) {
         }
       }
 
+      // In production, require authentication for all non-GET/HEAD requests
+      // For GET/HEAD, allow unauthenticated access for health checks and public endpoints
       const authHeader = request.headers.authorization;
-      if (authHeader?.startsWith('Bearer ')) {
-        const token = authHeader.slice(7);
-        if (!validateProductionToken(token)) {
-          reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
+      const hasBearer = authHeader?.startsWith('Bearer ');
+      const hasCouncilToken = !!request.headers['x-council-token'];
+
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        // Require authentication for mutating requests
+        if (hasBearer) {
+          const token = authHeader.slice(7);
+          if (!validateProductionToken(token)) {
+            reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
+            return false;
+          }
+        } else if (hasCouncilToken) {
+          if (!validateProductionToken(request.headers['x-council-token'])) {
+            reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
+            return false;
+          }
+        } else {
+          // No authentication provided for mutating request
+          reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Authentication required. Provide Bearer token or X-Council-Token header.' } });
           return false;
         }
-      } else if (request.headers['x-council-token']) {
-        if (!validateProductionToken(request.headers['x-council-token'])) {
-          reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
-          return false;
+      } else {
+        // For GET/HEAD, validate token if provided but don't require it
+        if (hasBearer) {
+          const token = authHeader.slice(7);
+          if (!validateProductionToken(token)) {
+            reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
+            return false;
+          }
+        } else if (hasCouncilToken) {
+          if (!validateProductionToken(request.headers['x-council-token'])) {
+            reply.code(401).send({ error: { code: 'UNAUTHORIZED', message: 'Invalid authentication token.' } });
+            return false;
+          }
         }
       }
       return true;
     }
 
+    // Local development mode
     const hostHeader = request.headers.host;
     if (!hostHeader || !allowedHosts.has(hostHeader)) {
       reply.code(403).send({ error: { code: 'INVALID_HOST', message: 'Invalid local Host header.' } });
