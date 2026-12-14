@@ -1,0 +1,23 @@
+const Ajv = require('ajv/dist/2020');
+const taskSchema = require('../../shared/schemas/task.schema.json');
+const jobSchema = require('../../shared/schemas/job.schema.json');
+const providerConfigSchema = require('../../shared/schemas/provider-config.schema.json');
+const candidateSchema = require('../../shared/schemas/candidate.schema.json');
+
+const ajv = new Ajv({ allErrors: true, strict: false });
+const validators = {
+  task: ajv.compile(taskSchema),
+  job: ajv.compile(jobSchema),
+  providerConfig: ajv.compile(providerConfigSchema),
+  candidate: ajv.compile(candidateSchema)
+};
+
+function validate(name, value) {
+  const valid = validators[name](value);
+  return {
+    valid,
+    errors: valid ? [] : validators[name].errors.map(error => `${error.instancePath || '/'} ${error.message}`)
+  };
+}
+
+module.exports = { validate };

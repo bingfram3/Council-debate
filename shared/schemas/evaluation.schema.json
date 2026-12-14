@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/evaluation.schema.json","type":"object","required":["candidate_id","rubric","score","reasoning_summary"],"properties":{"candidate_id":{"type":"string"},"rubric":{"type":"object"},"score":{"type":"object"},"reasoning_summary":{"type":"string"}}}

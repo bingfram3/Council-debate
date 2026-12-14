@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="council-token" content="{{REQUEST_TOKEN}}">
+  <title>Council — Local Intelligence Engine</title>
+  <link rel="stylesheet" href="/css/main.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Council</h1>
+      <p>Think · Explore · Invent · Challenge · Improve · Verify · Deliver</p>
+    </div>
+    <span id="health" class="status">Checking local service…</span>
+  </header>
+
+  <main>
+    <section class="panel" aria-labelledby="provider-heading">
+      <div class="section-heading">
+        <div>
+          <h2 id="provider-heading">Provider settings</h2>
+          <p>Keys stay in the backend plaintext file <code>data/providers.local.json</code>. The browser never receives or stores saved keys.</p>
+        </div>
+        <button id="forget-all" class="danger" type="button">Forget all keys</button>
+      </div>
+      <div id="providers" class="provider-list"></div>
+      <button id="add-provider" type="button">+ Add provider</button>
+      <p class="warning">The local key file is deliberately plaintext and not encrypted. Other software with access to this operating-system account may read it.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="task-heading">
+      <h2 id="task-heading">New Council job</h2>
+      <label for="task">Task</label>
+      <textarea id="task" rows="7" placeholder="Describe the real objective, constraints, and desired result."></textarea>
+      <div class="grid">
+        <div>
+          <label for="depth">Execution depth</label>
+          <select id="depth">
+            <option value="1">Quick</option>
+            <option value="2" selected>Standard</option>
+            <option value="3">Deep</option>
+          </select>
+        </div>
+        <div>
+          <label for="mode">Output mode</label>
+          <select id="mode">
+            <option value="answer">Answer</option>
+            <option value="spec">Agent build specification</option>
+          </select>
+        </div>
+        <div>
+          <label for="language">Answer language</label>
+          <input id="language" placeholder="Blank = task language">
+        </div>
+        <div>
+          <label for="runtime">Maximum runtime (seconds)</label>
+          <input id="runtime" type="number" min="30" max="600" value="180">
+        </div>
+      </div>
+      <fieldset>
+        <legend>Provider routing</legend>
+        <div id="routing" class="routing">Configure providers above.</div>
+      </fieldset>
+      <div class="actions">
+        <button id="start" class="primary" type="button">Run Council</button>
+        <button id="stop" type="button" disabled>Stop</button>
+      </div>
+      <p id="job-message" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="panel" aria-labelledby="activity-heading">
+      <h2 id="activity-heading">Live activity</h2>
+      <div class="phase" id="phase">THINK → EXPLORE → INVENT → CHALLENGE → IMPROVE → VERIFY → DELIVER</div>
+      <div id="activity" class="activity empty">No active job.</div>
+    </section>
+
+    <section class="panel" aria-labelledby="candidate-heading">
+      <h2 id="candidate-heading">Solution-space map</h2>
+      <div id="candidates" class="cards empty">Candidates appear here after exploration.</div>
+    </section>
+
+    <section class="panel" aria-labelledby="answer-heading">
+      <div class="section-heading">
+        <h2 id="answer-heading">Final answer</h2>
+        <div class="answer-actions">
+          <button id="copy-answer" type="button" disabled>Copy answer</button>
+          <button id="copy-handoff" type="button" disabled>Copy handoff JSON</button>
+          <button id="download-markdown" type="button" disabled>Download .md</button>
+          <button id="export" type="button" disabled>Export session</button>
+        </div>
+      </div>
+      <article id="answer" class="answer empty">The synthesized answer will appear here.</article>
+    </section>
+
+    <section class="panel" aria-labelledby="history-heading">
+      <h2 id="history-heading">Session history</h2>
+      <div id="sessions" class="empty">No sessions yet.</div>
+    </section>
+  </main>
+
+  <script src="/js/api-client.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

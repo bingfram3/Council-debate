@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "council/provider-config.schema.json",
+  "type": "object",
+  "required": ["providerType", "modelId"],
+  "additionalProperties": false,
+  "properties": {
+    "providerType": { "enum": ["openai", "anthropic", "gemini", "openrouter", "groq", "deepseek", "mistral", "xai", "perplexity", "custom"] },
+    "displayName": { "type": "string", "maxLength": 80 },
+    "modelId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "baseUrl": { "type": "string", "maxLength": 500 },
+    "capabilities": { "type": "object" }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "council/task.schema.json",
+  "title": "Council task blueprint",
+  "type": "object",
+  "required": ["task_id", "objective", "task_type", "constraints", "success_criteria", "assumptions", "unknowns", "required_capabilities", "risk_level", "output_format", "language"],
+  "additionalProperties": false,
+  "properties": {
+    "task_id": { "type": "string", "minLength": 1 },
+    "objective": { "type": "string", "minLength": 1 },
+    "task_type": { "type": "string" },
+    "constraints": { "type": "array", "items": { "type": "string" } },
+    "success_criteria": { "type": "array", "items": { "type": "string" } },
+    "assumptions": { "type": "array", "items": { "type": "string" } },
+    "unknowns": { "type": "array", "items": { "type": "string" } },
+    "required_capabilities": { "type": "array", "items": { "type": "string" } },
+    "risk_level": { "enum": ["low", "medium", "high", "critical"] },
+    "output_format": { "type": "string" },
+    "language": { "type": "string" }
+  }
+}

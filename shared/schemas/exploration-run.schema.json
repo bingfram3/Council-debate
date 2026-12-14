@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/exploration-run.schema.json","type":"object","required":["exploration_lens","status"],"properties":{"exploration_lens":{"type":"string"},"status":{"enum":["running","succeeded","failed","cancelled"]},"result_candidate_ids":{"type":"array","items":{"type":"string"}}}}

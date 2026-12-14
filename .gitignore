@@ -1,0 +1,11 @@
+node_modules/
+data/council.sqlite
+data/council.sqlite-*
+data/providers.local.json
+data/backups/
+data/artifacts/
+logs/
+.env
+.env.*
+!.env.example
+*.log

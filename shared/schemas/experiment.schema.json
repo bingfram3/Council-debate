@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/experiment.schema.json","type":"object","required":["hypothesis","status"],"properties":{"hypothesis":{"type":"string"},"status":{"enum":["planned","running","passed","failed","blocked","cancelled"]},"inputs":{"type":"object"},"expected_result":{"type":"string"},"actual_result":{"type":"string"}}}

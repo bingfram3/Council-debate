@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/stage.schema.json","type":"object","required":["stage_type","status"],"properties":{"stage_type":{"type":"string"},"status":{"enum":["pending","ready","running","succeeded","failed","skipped","cancelled"]}}}

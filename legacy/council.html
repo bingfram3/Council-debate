@@ -1,0 +1,158 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Council</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.55 ui-sans-serif,system-ui,sans-serif;--a:#0d7a6b}
+body{max-width:760px;margin:0 auto;padding:18px;background:Canvas;color:CanvasText}
+h1{margin:0 0 4px;font-size:1.9rem;letter-spacing:-.02em}.s{opacity:.7;font-size:.9rem;margin:0 0 14px}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;padding:8px;border:1px solid #8885;border-radius:10px}
+.row>*{flex:1 1 120px;min-width:0}.row>label{flex:0 0 auto;align-self:center}.row>button{flex:0 0 40px}
+input,select,textarea,button{font:inherit;padding:9px;border-radius:8px;border:1px solid #8886;background:Field;color:FieldText}
+textarea{width:100%;box-sizing:border-box;min-height:130px;margin-top:10px}
+button{cursor:pointer}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--a)}
+#go{background:var(--a);color:#fff;border:0;width:100%;padding:14px;margin-top:10px;font-weight:600}#go:disabled{opacity:.5}
+pre{white-space:pre-wrap;overflow-x:auto;font-size:.8rem;background:#8882;padding:8px;border-radius:8px}#out{border-top:1px solid #8885;margin-top:14px}h3{margin:18px 0 4px;color:var(--a)}
+</style></head><body>
+<h1>Council</h1>
+<p class=s>3–10 AIs research, draft and attack each other's drafts as compact JSON blueprints (fast, cheap, no lost constraints), then one answer is written for you in plain language. Keys stay in this browser and go only to their own provider.</p>
+<div id=keys></div>
+<button id=add>+ Add key</button> <button id=forget>Forget keys</button>
+<textarea id=task placeholder="What should the council get done?"></textarea>
+<select id=depth><option value=1>Quick: draft, then merge</option><option value=2 selected>Standard: + research and critique</option><option value=3>Deep: + score and fix loop</option></select>
+<select id=mode><option value=spec selected>Output: full A–Z build spec for a coding agent<option value=plan>Output: short human plan</select>
+<input id=lang list=langs placeholder="Answer language (blank = same as your task)" style="width:100%;box-sizing:border-box;margin-top:10px"><datalist id=langs><option>English<option>日本語 (Japanese)<option>Español<option>Français<option>Deutsch<option>中文<option>हिन्दी<option>العربية<option>Português<option>한국어<option>Русский</datalist>
+<button id=go>Run council</button>
+<div id=log style="white-space:pre-wrap;font-size:.8rem;opacity:.75"></div><div id=out></div><button id=copy hidden>Copy answer</button> <button id=copyb hidden>Copy handoff JSON</button> <button id=dl hidden>Download .md</button>
+<script id=engine>
+const ROLES=["Strategist: pick the best overall approach","Skeptic: attack assumptions, find what fails in real use","User advocate: keep only what real people will adopt and like","Implementer: exact steps, tools, costs, timeline","Risk auditor: legal, money, safety, failure modes","Domain expert: depth and factual correctness","Efficiency analyst: cheapest, fastest path","Innovator: non-obvious but proven shortcuts","Fact-checker: verify claims, flag guesses","Editor: ruthless clarity and simplicity"];
+const RULES="Rules: be concrete (who/what/when/cost/how to verify). No fantasy, hype or steps an ordinary person can't do. Prefer proven tools and the cheapest path that works. Mark guesses as ASSUMPTION. Never invent facts, numbers or links. The first action must be doable today.";
+const proto=(sc,n)=>`COMMS (AI-to-AI, speed matters): reply with ONE compact JSON object, no markdown, nothing outside it, no pretty-printing. Schema: ${sc}. Values = terse telegraphic English (no filler, digits not words, abbreviations ok). Max ${n} words total. Keep ids and numbers exact.`;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function call(k,sys,user,search){
+ for(let a=0,useSearch=search&&k.search&&!k.nosearch;a<4;a++){
+  let url,body,H={'content-type':'application/json'};
+  if(k.type==='anthropic'){url=k.base+'/messages';H['x-api-key']=k.key;H['anthropic-version']='2023-06-01';H['anthropic-dangerous-direct-browser-access']='true';
+   body={model:k.model,max_tokens:8000,system:sys,messages:[{role:'user',content:user}]};
+   if(useSearch)body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:4}]}
+  else if(k.type==='gemini'){url=`${k.base}/models/${k.model}:generateContent`;H['x-goog-api-key']=k.key;
+   body={systemInstruction:{parts:[{text:sys}]},contents:[{role:'user',parts:[{text:user}]}]};
+   if(useSearch)body.tools=[{google_search:{}}]}
+  else{url=k.base+'/chat/completions';H.authorization='Bearer '+k.key;
+   body={model:k.model+(useSearch&&/openrouter/.test(k.base)?':online':''),messages:[{role:'system',content:sys},{role:'user',content:user}]}}
+  let r;try{r=await fetch(url,{method:'POST',headers:H,body:JSON.stringify(body)})}catch(e){await sleep(800*(a+1));continue}
+  if(r.ok){const j=await r.json();
+   const t=k.type==='anthropic'?j.content.filter(b=>b.type==='text').map(b=>b.text).join(''):k.type==='gemini'?j.candidates[0].content.parts.map(p=>p.text||'').join(''):j.choices[0].message.content;
+   if(t)return t;throw Error('empty reply')}
+  if(r.status===401||r.status===403)throw Error('bad key ('+r.status+')');
+  if(r.status===429||r.status>=500){await sleep(1500*(a+1));continue}
+  if(useSearch){useSearch=false;k.nosearch=true;continue}
+  throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,120))}
+ throw Error('network error, CORS block or rate limit')}
+async function run(keys,task,o,log=()=>{}){
+ const depth=o.depth||2;
+ const ok=await Promise.all(keys.map(k=>call(k,'Reply OK.','OK').then(()=>1,e=>{log(`✗ ${k.model}: ${e.message} (dropped)`);return 0})));
+ const pool=keys.filter((_,i)=>ok[i]);
+ if(!pool.length)throw Error('No working keys');
+ if(pool.length<keys.length)log(`Continuing with ${pool.length} working key(s)`);
+ pool.forEach((k,i)=>k.role=ROLES[i]);
+ const par=(arr,f)=>Promise.all(arr.map(k=>f(k).catch(e=>{log(`✗ ${k.model}: ${e.message}`);return null}))).then(a=>a.filter(Boolean));
+ const lead=async(s,u)=>{for(const k of pool)try{return await call(k,s,u)}catch(e){log(`✗ ${k.model}: ${e.message}`)}throw Error('every key failed')};
+ const sys=(k,sc,n)=>`You are the ${k.role}, one of ${pool.length} expert AIs solving a real task for a real person. ${RULES} ${proto(sc,n)}`;
+ const J=t=>{t=String(t).replace(/```(?:json)?/g,'');const m=t.match(/\{[\s\S]*\}/);if(m)for(const x of[m[0],m[0].replace(/,\s*([}\]])/g,'$1')])try{return JSON.parse(x)}catch{}return{raw:t.slice(0,1500)}};
+ const cj=JSON.stringify,A=a=>[].concat(a||[]).map(String);
+ log('1/5 Framing the task');
+ const fr=J(await lead('You are a ruthless project scoper. '+RULES+' '+proto('{"goal":"","ok":["test a real user can check"],"con":["hard constraints from the task, verbatim"],"q":["4 questions whose answers change the plan"]}',120),`TASK:\n${task}`));
+ const con=A(fr.con).map((c,i)=>`C${i+1}: ${c}`);
+ const bp={task,goal:fr.goal||fr.raw||'',ok:A(fr.ok),con,q:A(fr.q)};
+ if(depth>1){log('2/5 Researching (live search where available)');const s=pool.filter(k=>k.search);
+  const R=(await par(s.length?s:pool,k=>call(k,sys(k,'{"facts":[{"t":"fact","c":0-9,"src":"url or memory"}],"gaps":["unknown"]}',250),`BLUEPRINT:${cj(bp)}\nAnswer bp.q with concrete facts, prices, limits, URLs. src=memory if unverified.`,true))).map(J);
+  const F=[],add=f=>{const t=String(f.t||f),w=new Set(t.toLowerCase().match(/\w+/g)||[]),m=F.find(x=>{const i=[...w].filter(a=>x.w.has(a)).length;return i/(w.size+x.w.size-i||1)>.55});m?(m.n++,m.c=Math.max(m.c,+f.c||0)):F.push({t,c:+f.c||0,n:1,src:f.src||'memory',w})};
+  R.forEach(j=>{[].concat(j.facts||[]).forEach(add);if(j.raw)add(j.raw)});
+  bp.facts=F.map(({w,...f})=>f);bp.gaps=[...new Set(R.flatMap(j=>A(j.gaps)))].slice(0,8)}
+ log('3/5 Independent drafts');
+ const dr=(await par(pool,k=>call(k,sys(k,'{"plan":["step: who/what/when/cost/how to verify"],"spec":"pseudo-code or interfaces if building software, else omit","why":["key reasons"],"risk":["..."],"asm":["assumptions"],"cx":{"C1":"how this plan satisfies it"}}',350),`BLUEPRINT:${cj(bp)}\nWrite your best complete solution from your role's angle. cx must address EVERY constraint id.`))).map(J);
+ if(!dr.length)throw Error('All drafts failed');
+ dr.forEach((d,i)=>{d.id=String.fromCharCode(65+i);const m=con.map(c=>c.split(':')[0]).filter(c=>!(c in Object(d.cx)));if(m.length){d.miss=m;log(`⚠ draft ${d.id} ignored ${m.join(',')}`)}});
+ bp.drafts=dr;
+ if(depth>1){log('4/5 Blind cross-critique');
+  bp.crit=(await par(pool,k=>call(k,sys(k,'{"rank":["A","B"],"flaws":[{"d":"A","f":"fatal or unrealistic part","sev":1-3}],"keep":["best ideas"],"miss":["missing pieces"]}',200),`BLUEPRINT:${cj(bp)}\nCritique bp.drafts: rank them, flag broken constraint ids, unrealistic parts, missing pieces.`))).map(J)}
+ log('5/5 Synthesis');
+ const lang=(o.lang||'').trim()?`this language: ${o.lang.trim()}`:'the same language the TASK is written in';
+ const S=`You are the chief synthesizer. ${RULES} Inputs are a compact JSON blueprint made by several AIs: expand them into clear, natural prose a non-expert human likes reading (plain words, short sentences, no protocol labels or abbreviations; keep numbers, names and URLs exact). Write the ENTIRE answer, headings included, in ${lang}.`;
+ const fmt='Format: ## Verdict (2 lines)\n## Do this (numbered; each step: who/what/when/cost/how to verify)\n## Where the experts disagreed (and how you decided)\n## Risks and fallback\n## Verify before relying on this';
+ let note='';
+ const SR=`${RULES} You write part of an AGENT BUILD SPEC that a coding agent will execute literally and cannot ask questions about. Absolute rules: decide everything (never "choose", "or", "optionally"); exact names, versions, paths, commands and expected outputs; show every file in FULL (no "...", "etc.", "similar to above", "rest of code", TODO, TBD); cover every branch, error and edge case; obey the CONTRACT; cite constraint ids. Prose in ${lang}; code, identifiers, paths and commands stay exactly as typed.`;
+ async function buildSpec(){
+  const any=async(i,s,u)=>{for(let n=0;n<pool.length;n++){const k=pool[(i+n)%pool.length];try{return await call(k,s,u)}catch(e){log(`✗ ${k.model}: ${e.message}`)}}throw Error('every key failed')};
+  const W=async(i,s,u)=>{let t=await any(i,s,u);for(let n=0;n<2&&(t.match(/```/g)||[]).length%2;n++)t+=await any(i,s,`${u}\n\nYOUR PREVIOUS OUTPUT WAS CUT OFF. Continue EXACTLY from its last character, no repeats, no preface:\n${t.slice(-1500)}`);return t};
+  log('Spec 1/4: outline');
+  const ol=J(await lead(`You are the spec architect. ${RULES} ${proto('{"title":"","secs":[{"t":"section title","must":"everything it must contain: exact files, endpoints, tables, screens, cases"}]}',500)}`,`BLUEPRINT:${cj(bp)}\nPlan an A-to-Z build spec as 8-16 sections in build order: scope and done-criteria; decisions; stack, exact versions, setup; architecture; every module or file group (split so each section fits ~2000 words); data, config, env; interfaces; UI states and exact copy; errors and edge cases; security; tests with concrete cases; build order with a check after each step; run and deploy; acceptance checklist. If the task is not software, replace code parts with exact steps, templates and scripts. Nothing may be left to the reader.`));
+  let secs=[].concat(ol.secs||[]).filter(x=>x&&x.t).slice(0,16).map(x=>({t:String(x.t),must:String(x.must||'')}));
+  if(secs.length<3)secs=['Scope and definition of done','Decisions and constraints','Stack, versions and setup','Architecture','Implementation, every file in full','Interfaces, data and config','Errors and edge cases','Security and privacy','Tests with concrete cases','Build order with checks','Run and deploy','Acceptance checklist'].map(t=>({t,must:'everything about this, complete and final'}));
+  const toc=secs.map((x,j)=>`${j+1}. ${x.t}`).join(' | ');
+  log('Spec 2/4: shared contract');
+  const ct=await lead(`You are the spec architect. ${SR}`,`BLUEPRINT:${cj(bp)}\nSECTIONS:${toc}\nWrite the CONTRACT every section must obey (single source of truth) with these headings: ## STACK (exact versions) ## FILES (one "- path" line for EVERY file to create) ## NAMES (modules, functions, classes, endpoints, tables, env vars, exact spelling) ## DATA (schemas, types) ## DECISIONS (each choice made once, with reason). Nothing optional.`);
+  const CT=`CONSTRAINTS:${con.join(' | ')}\nCONTRACT:\n${ct}`;
+  log(`Spec 3/4: writing ${secs.length} sections in parallel`);
+  const wr=i=>W(i,SR,`BLUEPRINT:${cj(bp)}\n${CT}\nALL SECTIONS:${toc}\n\nWrite ONLY section ${i+1}: "${secs[i].t}". It must contain: ${secs[i].must}\nStart with "## ${i+1}. ${secs[i].t}".`);
+  const txt=await Promise.all(secs.map((_,i)=>wr(i).catch(e=>{log(`✗ section ${i+1}: ${e.message}`);return `## ${i+1}. ${secs[i].t}\n(could not be generated)`})));
+  const blk=(ct.split(/^[#*\s]*FILES\b[^\n]*\n/mi)[1]||'').split(/^[#*\s]*[A-Z]{3,}\b/m)[0];
+  const files=[...blk.matchAll(/^\s*[-*]\s*`?([^\s`]+)/gm)].map(m=>m[1].replace(/[:,]$/,''));
+  const BAD=/\b(?:TODO|TBD|FIXME|and so on|same as above|similar to (?:the )?(?:above|previous)|rest of (?:the )?(?:code|file|implementation)|your (?:code|logic) here|as needed|omitted)\b|\betc\./i;
+  const lint=t=>{const f=[],m=t.match(BAD);if(m)f.push(`placeholder wording "${m[0]}"`);if((t.match(/```/g)||[]).length%2)f.push('unclosed code block');return f};
+  const AS=`You are a ruthless spec auditor. ${RULES} ${proto('{"gaps":["precise missing, ambiguous, open-choice, contradicting or placeholder item, with the fix"]}',150)}`;
+  for(let p=0;p<(depth>2?2:1);p++){
+   const g=await Promise.all(txt.map(async(t,i)=>{const f=lint(t);
+    if(depth>1)try{f.push(...A(J(await any(i+1,AS,`${CT}\nSECTION MUST CONTAIN: ${secs[i].must}\nSECTION TEXT:\n${t}\n\nList every gap a coding agent would hit: missing detail, ambiguity, open choice, contradiction with the CONTRACT, unhandled error or edge case, unverifiable step. [] if none.`)).gaps))}catch{}
+    return f}));
+   const bad=g.flatMap((f,i)=>f.length?[i]:[]);
+   log(`Spec 4/4: check ${p+1}: ${secs.length-bad.length}/${secs.length} sections clean`);
+   if(!bad.length)break;
+   await Promise.all(bad.map(async i=>{try{txt[i]=await W(i,SR,`${CT}\n\nREWRITE section ${i+1} "${secs[i].t}" in FULL, fixing EVERY problem below and keeping all correct content. Start with "## ${i+1}. ${secs[i].t}".\nPROBLEMS:\n${g[i].join('\n')}\n\nCURRENT TEXT:\n${txt[i]}`)}catch(e){log(`✗ rewrite ${i+1}: ${e.message}`)}}))}
+  const cover=()=>{const all=txt.join('\n');return[...con.map(c=>c.split(':')[0]).filter(c=>!new RegExp('\\b'+c+'\\b').test(all)),...files.filter(f=>!all.includes(f))]};
+  let miss=cover();
+  if(miss.length){log(`Appendix for: ${miss.join(', ')}`);try{txt.push(await W(0,SR,`${CT}\n\nWrite "## Appendix: coverage fixes". Cover EVERYTHING listed here in full (every file's complete content; every constraint explicitly handled):\n${miss.join('\n')}`));miss=cover()}catch(e){log(`✗ appendix: ${e.message}`)}}
+  note=`${secs.length} sections, ${files.length} files tracked; ${miss.length?'STILL MISSING: '+miss.join(', '):'all constraints and files covered'}`;
+  return `# ${ol.title||'Project'}: agent build spec\n\n## 0. Instructions to the coding agent\n- Execute this document literally and in order. Do not skip, summarize, reorder or substitute anything.\n- Do not ask questions: every decision is already made. If a step is truly impossible, stop and report the exact step and why.\n- Create every file in the CONTRACT with exactly the content given. After each build step run its check and continue only when it passes.\n- You are done only when every item of the acceptance checklist is verified.\n\n## Constraints (immutable)\n${con.map(c=>'- '+c).join('\n')||'- none stated'}\n\n## Contract (single source of truth)\n${ct}\n\n${txt.join('\n\n')}\n`}
+ let final=o.spec?await buildSpec():await lead(S,`BLUEPRINT (compact JSON from ${pool.length} AIs):${cj(bp)}\n\nMerge the best parts, fix every flaw raised, honor every constraint id, cut anything impractical.\n${fmt}`);
+ let scores=[];
+ for(let r=0;depth>2&&!o.spec&&r<3;r++){log(`Verifying (pass ${r+1})`);
+  const v=await par(pool,k=>call(k,sys(k,'{"score":n,"fatal":["flaws"],"viol":["ids of broken constraints"]}',60),`TASK:\n${task}\nCONSTRAINTS:${con.join(' | ')}\n\nANSWER:\n${final}\n\nScore 1-10: works in real life, correct, complete, worth a real user's time. Return ONLY JSON: {"score":n,"fatal":["..."],"viol":["C1"]}`));
+  scores=v.map(t=>{try{const j=JSON.parse(t.match(/\{[\s\S]*\}/)[0]);return{score:+j.score||5,fatal:A(j.fatal).concat(A(j.viol).map(c=>'violates '+c))}}catch{return{score:5,fatal:[]}}});
+  const avg=scores.reduce((a,s)=>a+s.score,0)/(scores.length||1);log(`score ${avg.toFixed(1)}/10`);
+  if(!scores.length||avg>=8||r===2)break;
+  final=await lead(S,`TASK:\n${task}\n\nANSWER:\n${final}\n\nFLAWS FOUND:\n${scores.flatMap(s=>s.fatal).join('\n')}\n\nRewrite fixing every flaw.\n${fmt}`)}
+ return{final,scores,used:pool.length,bp,note}}
+if(typeof module!='undefined')module.exports={run,call};
+</script>
+<script>
+const P={OpenAI:['openai','https://api.openai.com/v1','gpt-4o'],Anthropic:['anthropic','https://api.anthropic.com/v1','claude-sonnet-5-5'],Gemini:['gemini','https://generativelanguage.googleapis.com/v1beta','gemini-2.5-flash'],OpenRouter:['openai','https://openrouter.ai/api/v1','google/gemini-2.5-flash'],Groq:['openai','https://api.groq.com/openai/v1','llama-3.3-70b-versatile'],DeepSeek:['openai','https://api.deepseek.com/v1','deepseek-chat'],Mistral:['openai','https://api.mistral.ai/v1','mistral-large-latest'],xAI:['openai','https://api.x.ai/v1','grok-3'],Perplexity:['openai','https://api.perplexity.ai','sonar-pro'],Custom:['openai','','']};
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const md=s=>String(s).split('```').map((p,i)=>i%2?'<pre>'+esc(p.replace(/^[^\n]*\n/,''))+'</pre>':esc(p).replace(/^#{1,3} (.*)$/gm,'<h3>$1</h3>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/\n/g,'<br>')).join('');
+let rows;try{rows=JSON.parse(localStorage.council)}catch{}
+rows=rows||[{p:'Anthropic'},{p:'OpenAI'},{p:'Gemini'}];
+const save=()=>{try{localStorage.council=JSON.stringify(rows)}catch{}};
+const inp=(f,ph,v,t='text')=>`<input data-f=${f} type=${t} placeholder="${ph}" value="${esc(v||'')}">`;
+function draw(){$('keys').innerHTML=rows.map((r,i)=>`<div class=row data-i=${i}><select data-f=p>${Object.keys(P).map(p=>`<option${p==r.p?' selected':''}>${p}</option>`).join('')}</select>${inp('model','model id',r.model??P[r.p][2])}${r.p=='Custom'?inp('base','https://host/v1',r.base):''}${inp('key','API key',r.key,'password')}<label><input data-f=search type=checkbox${r.search?' checked':''}> 🔎</label><button data-f=x aria-label=Remove>×</button></div>`).join('');$('add').disabled=rows.length>=10}
+$('keys').oninput=e=>{const t=e.target,r=rows[t.closest('.row').dataset.i],f=t.dataset.f;
+ if(f=='p'){r.p=t.value;delete r.model;delete r.base;draw()}else r[f]=t.type=='checkbox'?t.checked:t.value;save()};
+$('keys').onclick=e=>{if(e.target.dataset.f=='x'){rows.splice(e.target.closest('.row').dataset.i,1);save();draw()}};
+$('add').onclick=()=>{rows.push({p:'OpenAI'});save();draw()};
+$('forget').onclick=()=>{rows.forEach(r=>delete r.key);save();draw()};
+let last='',lastbp='';
+$('go').onclick=async()=>{
+ const ks=rows.filter(r=>r.key&&r.key.trim()).map(r=>({type:P[r.p][0],base:(r.base||P[r.p][1]).replace(/\/$/,''),model:(r.model||P[r.p][2]).trim(),key:r.key.trim(),search:!!r.search}));
+ const L=$('log');L.textContent='';$('out').innerHTML='';$('dl').hidden=$('copy').hidden=$('copyb').hidden=true;
+ if(ks.length<3||ks.length>10)return L.textContent='Add 3 to 10 API keys.';
+ if(!$('task').value.trim())return L.textContent='Describe the task first.';
+ $('go').disabled=true;
+ try{const R=await run(ks,$('task').value,{depth:+$('depth').value,lang:$('lang').value,spec:$('mode').value=='spec'},m=>L.textContent+=m+'\n');
+  last=R.final;lastbp=JSON.stringify(R.bp);const a=R.scores.length?R.scores.reduce((x,s)=>x+s.score,0)/R.scores.length:0;
+  $('out').innerHTML=md(R.final)+`<p class=s>${R.used} AIs${a?`, peer score ${a.toFixed(1)}/10`:''}${R.note?`. ${esc(R.note)}`:''}</p>`;$('dl').hidden=$('copy').hidden=$('copyb').hidden=false}
+ catch(e){L.textContent+='Error: '+e.message}
+ $('go').disabled=false};
+$('copy').onclick=()=>navigator.clipboard.writeText(last);
+$('copyb').onclick=()=>navigator.clipboard.writeText(lastbp);
+$('dl').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([last],{type:'text/markdown'}));a.download='build-spec.md';a.click()};
+try{$('lang').value=localStorage.lang||''}catch{}
+$('lang').oninput=()=>{try{localStorage.lang=$('lang').value}catch{}};
+draw();
+</script></body></html>

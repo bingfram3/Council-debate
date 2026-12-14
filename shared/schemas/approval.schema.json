@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/approval.schema.json","type":"object","required":["action_summary","requested_permissions","status"],"properties":{"action_summary":{"type":"string"},"requested_permissions":{"type":"object"},"status":{"enum":["pending","approved","rejected","expired"]}}}

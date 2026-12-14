@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/event.schema.json","type":"object","required":["event_type","payload"],"properties":{"event_type":{"type":"string"},"payload":{"type":"object"}}}

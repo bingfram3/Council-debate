@@ -1,0 +1,1 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"council/decision.schema.json","type":"object","required":["decision","reason"],"properties":{"decision":{"type":"string"},"reason":{"type":"string"},"alternatives":{"type":"array","items":{"type":"string"}},"uncertainties":{"type":"array","items":{"type":"string"}}}}
