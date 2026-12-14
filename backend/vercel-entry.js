@@ -31,14 +31,12 @@ let pauseStates = new Map();
 let rateLimiter;
 let app;
 
-function createApp() {
+async function createApp() {
   if (app) return app;
 
-  db = openDatabase(process.env.DATABASE_URL);
-  db.prepare("UPDATE jobs SET status='interrupted', finished_at=? WHERE status IN ('planning','running','cancelling')")
-    .run(new Date().toISOString());
-  db.prepare("UPDATE sessions SET status='interrupted', updated_at=? WHERE status IN ('queued','planning','running','cancelling')")
-    .run(new Date().toISOString());
+  db = await openDatabase(process.env.DATABASE_URL);
+  await db.run("UPDATE jobs SET status='interrupted', finished_at=? WHERE status IN ('planning','running','cancelling')", new Date().toISOString());
+  await db.run("UPDATE sessions SET status='interrupted', updated_at=? WHERE status IN ('queued','planning','running','cancelling')", new Date().toISOString());
 
   providerManager = new ProviderManager({ db, secretFile: SECRET_FILE });
   auth = createAuth();
@@ -127,10 +125,10 @@ function registerRoutes(app) {
   }
 
   function saveEvent(jobId, eventType, payload) {
-    db.prepare(`
+    db.run(`
       INSERT INTO job_events(job_id, event_type, payload_json, created_at)
       VALUES (?, ?, ?, ?)
-    `).run(jobId, eventType, JSON.stringify(payload), new Date().toISOString());
+    `, jobId, eventType, JSON.stringify(payload), new Date().toISOString());
   }
 
   const now = () => new Date().toISOString();
