@@ -212,6 +212,8 @@ app.post('/api/jobs', async (request, reply) => {
     task,
     providerIds,
     depth,
+    mode: body.mode || 'answer',
+    language: body.language || '',
     maxRuntimeMs: body.maxRuntimeMs || 180000,
     abortSignal: controller.signal
   })).catch(error => {

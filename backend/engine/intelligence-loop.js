@@ -75,8 +75,11 @@ function validateBlueprint(value) {
 }
 
 async function callProvider(providerManager, providerId, request, db, jobId, stageId) {
-  const response = await providerManager.call(providerId, request);
   const profile = providerManager.getProfile(providerId);
+  const response = await providerManager.call(providerId, {
+    ...request,
+    search: Boolean(profile?.capabilities?.search)
+  });
   recordUsage(db, jobId, stageId, providerId, profile?.modelId, response.usage);
   return response;
 }
@@ -151,6 +154,8 @@ async function runIntelligenceLoop({
   task,
   providerIds,
   depth = 2,
+  mode = 'answer',
+  language = '',
   maxRuntimeMs = 180000,
   abortSignal
 }) {
@@ -270,15 +275,21 @@ Return {"scores":[{"candidate_id":"","correctness":0,"completeness":0,"feasibili
   let finalOutput;
   try {
     ensureActive();
+    const specMode = mode === 'spec';
     const response = await callProvider(providerManager, providers[0], {
-      system: 'You are the Council synthesizer. Produce a useful, traceable answer. Do not claim tests or evidence that were not performed.',
+      system: specMode
+        ? 'You are the Council synthesizer. Produce a complete agent build specification. Decide every technical detail, show exact files and commands, and do not leave choices to the coding agent.'
+        : 'You are the Council synthesizer. Produce a useful, traceable answer. Do not claim tests or evidence that were not performed.',
       user: `TASK:\n${task}
 BLUEPRINT:\n${JSON.stringify(blueprint)}
 CANDIDATES:\n${JSON.stringify(candidates)}
 CHALLENGE:\n${JSON.stringify(challenge)}
 EVALUATION:\n${JSON.stringify(evaluation)}
-Write a concise answer with headings: Verdict, Do this, Why this approach, Alternatives, Verification status, Risks and uncertainty.
-Use the task language. Explain any unverified claims.`,
+Output language: ${language || 'the same language as the task'}.
+${specMode
+  ? 'Write an A-to-Z build specification with: Scope and done criteria; Decisions; Stack and exact versions; Architecture; Every file and complete implementation; Interfaces and data; UI states; Errors and edge cases; Security; Tests; Build order; Run/deploy; Acceptance checklist.'
+  : 'Write a concise answer with headings: Verdict, Do this, Why this approach, Alternatives, Verification status, Risks and uncertainty.'}
+Explain any unverified claims.`,
       temperature: 0.3,
       timeoutMs: 60000
     }, db, jobId, synthStage);

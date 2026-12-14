@@ -27,6 +27,7 @@ class ProviderManager {
         baseUrl: row.base_url,
         capabilitySnapshot: row.capability_snapshot_json ? JSON.parse(row.capability_snapshot_json) : {},
         configured: Boolean(row.secret_reference && getSecret(this.secretFile, row.secret_reference)),
+        persisted: true,
         enabled: Boolean(row.enabled),
         createdAt: row.created_at,
         updatedAt: row.updated_at

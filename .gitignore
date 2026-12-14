@@ -9,3 +9,5 @@ logs/
 .env.*
 !.env.example
 *.log
+test-results/
+playwright-report/

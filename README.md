@@ -25,6 +25,7 @@ Configured external providers receive task content when a Council job runs. Coun
 
 ```bash
 npm test
+npm run test:ui
 npm run check
 npm audit --omit=dev
 ```
@@ -39,6 +40,7 @@ npm audit --omit=dev
 - `backend/security/`: local-origin protection, secret storage, and schema validation
 - `shared/schemas/`: versioned JSON schemas
 - `tests/`: database, security, validation, and provider adapter tests
+- `tests/ui/`: Playwright browser interaction and API verification tests
 - `legacy/council.html`: preserved original prototype
 
 ## Current limitations

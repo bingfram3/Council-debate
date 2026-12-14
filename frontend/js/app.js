@@ -49,8 +49,11 @@
   }
 
   async function loadProviders() {
+    const localRows = providers;
     const data = await CouncilApi.providers();
-    providers = data.providers;
+    const serverIds = new Set(data.providers.map(profile => profile.id));
+    const unsavedRows = localRows.filter(profile => !profile.persisted && !serverIds.has(profile.id));
+    providers = [...data.providers, ...unsavedRows];
     presets = data.presets;
     if (!providers.length) {
       for (const presetId of ['openai', 'anthropic', 'gemini']) {
@@ -112,8 +115,14 @@
       $('job-message').textContent = 'Provider key removed.';
     }
     if (event.target.classList.contains('remove-provider')) {
-      await CouncilApi.removeProvider(id);
-      await loadProviders();
+      const profile = providers.find(item => item.id === id);
+      if (profile?.persisted) {
+        await CouncilApi.removeProvider(id);
+        await loadProviders();
+      } else {
+        providers = providers.filter(item => item.id !== id);
+        providerRows();
+      }
       $('job-message').textContent = 'Provider removed.';
     }
   });

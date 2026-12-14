@@ -8,6 +8,7 @@
     "start": "node backend/server.js",
     "dev": "node --watch backend/server.js",
     "test": "node --test tests/**/*.test.js",
+    "test:ui": "playwright test",
     "check": "node --check backend/server.js && node --check backend/providers/adapters.js && node --check backend/engine/intelligence-loop.js && node --check frontend/js/api-client.js && node --check frontend/js/app.js"
   },
   "engines": {
@@ -17,5 +18,8 @@
     "@fastify/static": "11.0.0",
     "ajv": "8.20.0",
     "fastify": "5.12.9"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0"
   }
 }

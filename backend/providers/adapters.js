@@ -48,16 +48,16 @@ async function fetchJson(url, options, timeoutMs = 45000) {
 }
 
 async function openAICompatible(profile, key, request) {
-  const base = profile.base_url.replace(/\/$/, '');
+  const base = (profile.baseUrl || profile.base_url || '').replace(/\/$/, '');
   const json = await fetchJson(`${base}/chat/completions`, {
     providerName: profile.display_name,
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({
-      model: profile.model_id + (
+      model: (profile.modelId || profile.model_id) + (
         request.search &&
         base.includes('openrouter.ai') &&
-        !profile.model_id.endsWith(':online')
+        !(profile.modelId || profile.model_id).endsWith(':online')
           ? ':online'
           : ''
       ),
@@ -81,7 +81,7 @@ async function openAICompatible(profile, key, request) {
 }
 
 async function anthropic(profile, key, request) {
-  const base = profile.base_url.replace(/\/$/, '');
+  const base = (profile.baseUrl || profile.base_url || '').replace(/\/$/, '');
   const json = await fetchJson(`${base}/messages`, {
     providerName: profile.display_name,
     method: 'POST',
@@ -92,7 +92,7 @@ async function anthropic(profile, key, request) {
       'anthropic-dangerous-direct-browser-access': 'true'
     },
     body: JSON.stringify({
-      model: profile.model_id,
+      model: profile.modelId || profile.model_id,
       max_tokens: request.maxTokens || 4000,
       system: request.system,
       messages: [{ role: 'user', content: request.user }],
@@ -116,8 +116,8 @@ async function anthropic(profile, key, request) {
 }
 
 async function gemini(profile, key, request) {
-  const base = profile.base_url.replace(/\/$/, '');
-  const model = encodeURIComponent(profile.model_id);
+  const base = (profile.baseUrl || profile.base_url || '').replace(/\/$/, '');
+  const model = encodeURIComponent(profile.modelId || profile.model_id);
   const json = await fetchJson(`${base}/models/${model}:generateContent`, {
     providerName: profile.display_name,
     method: 'POST',
