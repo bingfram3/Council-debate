@@ -46,8 +46,184 @@ npm audit --omit=dev
 
 ## Current limitations
 
-- The full specification includes broader research, sandboxed code execution, approval workflows, and benchmark infrastructure; this release implements the core local backend, provider gateway, SQLite persistence, mission-loop orchestration, and dashboard.
-- Provider search is not yet exposed as a separate research adapter.
-- Code execution is intentionally disabled until a real operating-system sandbox is verified.
+- The full specification is not complete. Steps 1–5 are implemented and verified; Step 6 is partially started and stopped.
+- Provider-native research planning and source adapters are in progress and have not completed full verification.
+- Bubblewrap sandbox execution is implemented and unit-tested, but host-level penetration testing and portability across systems remain.
+- Approval records exist, but full scoped-autonomy enforcement and approval preview/rollback are incomplete.
+- Benchmark infrastructure is limited to repeatable local checks; held-out baselines and human review are not complete.
 - Pause/resume waits at safe stage boundaries; interrupted running jobs are marked interrupted and require a safe manual restart.
 - Provider adapters are tested with mocked responses; live provider authentication requires a real configured credential.
+
+## Ordered build roadmap
+
+Status legend:
+
+- **Done** — implemented and verified.
+- **In progress / stopped** — work started, but not complete or fully verified.
+- **Not started** — no implementation milestone has been completed.
+
+### Step 1 — Harden the existing core — Done
+
+- Schema repair and diagnostics for model-generated structured output
+- Explicit stage states, skip reasons, and diagnostics
+- Idempotency for jobs, cancellation, approvals, and resume
+- Rate limiting, security headers, and safe redacted logging
+- Hardening tests
+
+### Step 2 — Complete task understanding and adaptive planning — Done
+
+- Objective, constraints, success criteria, assumptions, unknowns, and risk
+- Required evidence, tools, clarifying questions, and difficulty
+- Task-specific execution plan
+- Quick/standard/deep stage selection
+- Recorded skip reasons
+
+### Step 3 — Complete role management — Done
+
+- Stable task-specific role IDs
+- Custom role configuration
+- Multiple provider candidates per role
+- Failure reassignment
+- Role assignments and role-performance records
+- Provider-family overlap disclosure
+
+### Step 4 — Complete dependency-aware decomposition — Done
+
+- Persistent subtask graph
+- Parent/child relationships
+- Dependencies, priority, and criticality
+- Parallel scheduling and dependency waiting
+- Cycle/failed-dependency blocking
+- Integration stage
+
+### Step 5 — Complete solution-space exploration and invention — Done
+
+- Approach-family and exploration-run records
+- Candidate invention fields
+- Duplicate/alternative relationships
+- Convergence detection
+- Bounded additional exploration pass
+- Unexplored-direction tracking
+- Solution-space UI
+
+### Step 6 — Complete research and source management — In progress / stopped
+
+- Research planning and factual-question extraction
+- Query generation and multiple independent queries
+- Provider-native search adapters
+- Search capability detection and failure handling
+- Normalized source metadata and retrieval dates
+- Relevance scoring and duplicate detection
+- Source independence checks
+- Research-gap tracking
+- Source-to-claim mapping
+- Provider-memory versus retrieved-evidence distinction
+- Search limitation disclosure
+
+### Step 7 — Complete fact-checking and contradiction handling — Not started
+
+- Claim extraction and classification
+- Contradiction detection
+- Source-independence and date/version checks
+- Unsupported claim flags
+- Confidence rationale and unresolved claims
+- Additional research for unresolved contradictions
+
+### Step 8 — Complete multi-round debate and evaluation — Not started
+
+- Blind draft collection
+- Candidate-specific challenger and defender
+- Evidence challenger and rebuttal
+- Multiple debate rounds and stopping rules
+- Minority reports
+- Independent evaluator assignment
+- Blind candidate ordering
+- Task-specific weighted rubrics
+- Evaluator disagreement and acceptance thresholds
+
+### Step 9 — Complete improvement and regression handling — Not started
+
+- Candidate-specific weaknesses
+- Measurable improvement objectives
+- Revision history and parent candidates
+- Before/after comparison
+- Regression tests and plateau detection
+- Improvement gain and stopping rules
+- Preserve competing candidates
+
+### Step 10 — Complete experiment and verification engine — Not started
+
+- Testable hypothesis and experiment design
+- Metrics and pass/fail conditions
+- Test-case and edge-case generation
+- Statistical and structured-data tools
+- File parsing and simulation adapters
+- Reproducibility records
+- Independent calculation and cross-source verification
+- Actual input/output/log persistence
+
+### Step 11 — Complete tool registry and permission enforcement — Not started
+
+- Complete input/output schemas and tool versions
+- Structured-data, statistical, file, image, and simulation tools
+- Workspace/network policy and standing permissions
+- Approval preview and rollback
+- Automatic, guided, and manual scope enforcement
+- Model cannot approve itself or widen scope
+- Tool execution audit and result validation
+
+### Step 12 — Complete quality gates and synthesis — Not started
+
+- Structural requirement checklist
+- Constraint and success-criteria coverage
+- Claim/test/contradiction/safety status
+- Output schema validation
+- Unresolved issue list
+- Final completion policy
+- Evidence-aware synthesis
+- Candidate comparison and rejected-alternative explanation
+- Uncertainty and practical next steps
+
+### Step 13 — Complete build-spec workflow — Not started
+
+- Outline and contract generation
+- Exact stack, versions, files, schemas, and commands
+- Complete file contents and interface definitions
+- UI states, errors, security, tests, build order, and acceptance checklist
+- Traceability matrix
+- Requirement/file/API/database mapping
+- Cross-section consistency pass
+- No placeholders or open choices
+
+### Step 14 — Complete workspace, session, and export management — Not started
+
+- Rename and duplicate sessions
+- Full session history and interrupted-job resume
+- Research/candidate/experiment/decision history
+- Source bibliography and report exports
+- Import schema validation and size/path safety
+- Secret-free export and archive round-trip
+- Cost and usage views
+- Council presets
+
+### Step 15 — Complete frontend dashboard — Not started
+
+- Current stage and mission phase
+- Active/completed/failed agents
+- Research, debate, experiment, and blocker views
+- Usage and budget display
+- Candidate detail, evidence, tests, scores, and minority reports
+- Relationships, rejected reasons, unexplored directions, and convergence warning
+- Provider routing and active tool permissions
+- Approval preview and activity history
+- Accessibility and responsive-behavior checks
+
+### Step 16 — Complete benchmark and acceptance suite — Not started
+
+- Versioned research/planning/coding/analysis/troubleshooting/design/invention benchmarks
+- Held-out benchmark set
+- Single-model, previous-version, and manual/reference baselines
+- Runtime, provider/model version, tools, usage, cost, and evaluator records
+- Sample size and uncertainty
+- Regression and human-review comparison
+- Full specification acceptance checklist
