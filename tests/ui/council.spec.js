@@ -111,7 +111,7 @@ test.describe.serial('Council UI and API', () => {
     }
 
     await page.locator('#task').fill('Plan a reliable local-first application.');
-    await page.locator('#depth').selectOption('1');
+    await page.locator('#depth').selectOption('2');
     await page.locator('#mode').selectOption('answer');
     await page.locator('#runtime').fill('30');
 
@@ -134,6 +134,7 @@ test.describe.serial('Council UI and API', () => {
     await expect(page.locator('#download-html')).toBeEnabled();
     await expect(page.locator('#download-text')).toBeEnabled();
     await expect(page.locator('#print-pdf')).toBeEnabled();
+    await expect(page.locator('#download-pdf')).toBeEnabled();
     await expect(page.locator('#export')).toBeEnabled();
     await expect(page.locator('#stage-summary')).toContainText('frame');
     await expect(page.locator('#stage-summary')).toContainText('research');
@@ -153,8 +154,9 @@ test.describe.serial('Council UI and API', () => {
       const subtasks = await (await fetch(`/api/jobs/${jobId}/subtasks`)).json();
       const relationships = await (await fetch(`/api/jobs/${jobId}/relationships`)).json();
       const coverage = await (await fetch(`/api/jobs/${jobId}/requirement-coverage`)).json();
+      const explorationRuns = await (await fetch(`/api/jobs/${jobId}/exploration-runs`)).json();
       const stages = await (await fetch(`/api/jobs/${jobId}/stages`)).json();
-      return { sources, claims, experiments, subtasks, relationships, coverage, stages, sessions, job };
+      return { sources, claims, experiments, subtasks, relationships, coverage, explorationRuns, stages, sessions, job };
     });
     expect(records.sources.sources).toHaveLength(1);
     expect(records.claims.claims).toHaveLength(1);
@@ -163,6 +165,10 @@ test.describe.serial('Council UI and API', () => {
     expect(records.subtasks.subtasks).toHaveLength(1);
     expect(records.relationships.relationships.length).toBeGreaterThan(0);
     expect(records.coverage.coverage.length).toBeGreaterThan(0);
+    expect(records.explorationRuns.explorationRuns.length).toBeGreaterThanOrEqual(4);
+    expect(records.job.session.settings.solutionSpace.convergence.converged).toBe(true);
+    await expect(page.locator('#solution-space')).toContainText('Candidate pool is highly similar');
+    await expect(page.locator('#solution-space')).toContainText('Exploration runs:');
     await expect(page.locator('#subtasks')).toContainText('Define the local planner contract');
 
     await page.locator('#copy-answer').click();
@@ -184,6 +190,24 @@ test.describe.serial('Council UI and API', () => {
     const textDownload = page.waitForEvent('download');
     await page.locator('#download-text').click();
     expect((await textDownload).suggestedFilename()).toBe('council-answer.txt');
+    const pdfDownload = page.waitForEvent('download');
+    await page.locator('#download-pdf').click();
+    expect((await pdfDownload).suggestedFilename()).toMatch(/\.pdf$/);
+
+    await page.locator('#tool-code').fill("console.log('sandbox-ui-ok')");
+    await page.locator('#run-code').click();
+    await expect(page.locator('#approve-code')).toBeEnabled();
+    await page.locator('#approve-code').click();
+    await expect(page.locator('#tool-output')).toContainText('sandbox-ui-ok');
+
+    await page.locator('#research-url').fill('http://127.0.0.1:4317');
+    await page.locator('#fetch-url').click();
+    await expect(page.locator('#research-result')).toContainText('Private IPv4 destinations are blocked');
+
+    await page.locator('#backup').click();
+    await expect(page.locator('#job-message')).toContainText('Backup created');
+    await page.locator('#restore').click();
+    await expect(page.locator('#job-message')).toContainText('Backup restored');
 
     await expect(page.locator('#sessions')).toContainText('Plan a reliable local-first application');
     await page.locator('#session-search').fill('reliable local-first');
@@ -191,12 +215,25 @@ test.describe.serial('Council UI and API', () => {
     await page.locator('#session-search').fill('not-a-real-session');
     await expect(page.locator('#sessions')).toContainText('No sessions yet');
     await page.locator('#session-search').fill('');
-    await page.locator('#sessions button').first().click();
+    await page.locator('#sessions .session').filter({ hasText: 'completed' }).locator('[data-session]').first().click();
     await expect(page.locator('#answer')).toContainText('A bounded local-first workflow');
 
     const sessionCount = await page.locator('#sessions [data-delete]').count();
     await page.locator('#sessions [data-delete]').first().click();
     await expect(page.locator('#sessions [data-delete]')).toHaveCount(sessionCount - 1);
+
+    await page.locator('#sessions [data-duplicate]').first().click();
+    await expect(page.locator('#job-message')).toContainText('Session duplicated');
+
+    await page.locator('#task').fill('Quick bounded task.');
+    await page.locator('#depth').selectOption('1');
+    await page.locator('#mode').selectOption('answer');
+    await page.locator('#start').click();
+    await expect(page.locator('#answer')).toContainText('A bounded local-first workflow', { timeout: 30000 });
+    await expect(page.locator('#stage-summary')).toContainText('research · skipped');
+    await expect(page.locator('#stage-summary')).toContainText('challenge · skipped');
+    await expect(page.locator('#stage-summary')).toContainText('debate · skipped');
+    await expect(page.locator('#stage-summary')).toContainText('experiment · succeeded');
 
     await page.locator('#task').fill('Créer une application locale fiable.');
     await page.locator('#mode').selectOption('spec');
@@ -235,6 +272,35 @@ test.describe.serial('Council UI and API', () => {
     }, { token });
     expect(invalidProvider.status).toBe(400);
     expect(invalidProvider.body.error.code).toBe('INVALID_REQUEST');
+
+    const idempotent = await page.evaluate(async ({ token }) => {
+      const body = {
+        task: 'Idempotent job',
+        providerIds: ['provider-1', 'provider-2', 'provider-3'],
+        depth: 1,
+        maxRuntimeMs: 30000
+      };
+      const request = () => fetch('/api/jobs', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-council-token': token,
+          'idempotency-key': 'browser-idempotency-1'
+        },
+        body: JSON.stringify(body)
+      });
+      const first = await request();
+      const second = await request();
+      return {
+        firstStatus: first.status,
+        secondStatus: second.status,
+        firstBody: await first.json(),
+        secondBody: await second.json()
+      };
+    }, { token });
+    expect(idempotent.firstStatus).toBe(202);
+    expect(idempotent.secondStatus).toBe(202);
+    expect(idempotent.firstBody.id).toBe(idempotent.secondBody.id);
 
     const missingToken = await page.evaluate(async () => {
       const response = await fetch('/api/providers/bad/config', {

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "council/research-plan.schema.json",
+  "type": "object",
+  "required": ["questions", "queries", "gaps"],
+  "additionalProperties": false,
+  "properties": {
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "question", "importance", "required"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "question": { "type": "string", "minLength": 1 },
+          "importance": { "enum": ["low", "medium", "high"] },
+          "required": { "type": "boolean" }
+        }
+      }
+    },
+    "queries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "question_id", "query", "expected_source_type", "independent"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "question_id": { "type": ["string", "null"] },
+          "query": { "type": "string", "minLength": 1 },
+          "expected_source_type": { "type": "string" },
+          "independent": { "type": "boolean" }
+        }
+      }
+    },
+    "gaps": { "type": "array", "items": { "type": "string" } }
+  }
+}

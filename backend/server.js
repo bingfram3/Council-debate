@@ -9,6 +9,14 @@ const { ProviderManager } = require('./providers/provider-manager');
 const { forgetAll } = require('./security/secrets');
 const { runIntelligenceLoop } = require('./engine/intelligence-loop');
 const { validate } = require('./security/validation');
+const { calculateMissionMetrics } = require('./mission/mission-metrics');
+const { BENCHMARKS, recordBenchmark } = require('./benchmark/runner');
+const { safeFetch } = require('./research/url-safety');
+const { runTool, TOOL_REGISTRY } = require('./tools/tool-registry');
+const PDFDocument = require('pdfkit');
+const { createRateLimiter } = require('./security/rate-limit');
+const { safeLogError } = require('./security/safe-logger');
+const { reserve, complete, abandon } = require('./security/idempotency');
 
 const HOST = process.env.COUNCIL_HOST || '127.0.0.1';
 const PORT = Number(process.env.COUNCIL_PORT || 4317);
@@ -25,6 +33,7 @@ const providerManager = new ProviderManager({ db, secretFile: SECRET_FILE });
 const localAccess = createLocalAccess(HOST, PORT);
 const abortControllers = new Map();
 const pauseStates = new Map();
+const rateLimiter = createRateLimiter({ limit: 300, windowMs: 60000 });
 const app = fastify({
   logger: false,
   bodyLimit: 1024 * 1024,
@@ -39,13 +48,26 @@ app.register(fastifyStatic, {
 });
 
 app.addHook('onRequest', async (request, reply) => {
+  if (!rateLimiter(request, reply)) return reply;
   if (!localAccess.validateRequest(request, reply)) {
     return reply;
   }
 });
 
+app.addHook('onSend', async (request, reply, payload) => {
+  reply.header('x-content-type-options', 'nosniff');
+  reply.header('x-frame-options', 'DENY');
+  reply.header('referrer-policy', 'no-referrer');
+  reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  reply.header('cross-origin-opener-policy', 'same-origin');
+  reply.header('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+  if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
+  return payload;
+});
+
 app.setErrorHandler((error, request, reply) => {
   const status = error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500;
+  if (status >= 500) safeLogError(error);
   reply.code(status).send({
     error: {
       code: error.code || (status === 404 ? 'NOT_FOUND' : 'INTERNAL_ERROR'),
@@ -181,16 +203,31 @@ app.post('/api/providers/import-legacy', async (request, reply) => {
 
 app.post('/api/jobs', async (request, reply) => {
   const body = request.body || {};
+  const idempotencyKey = request.headers['idempotency-key'];
+  let reservation;
+  if (idempotencyKey) {
+    try {
+      reservation = reserve(db, 'POST /api/jobs', idempotencyKey, body);
+    } catch (error) {
+      return reply.code(409).send({ error: { code: error.code, message: error.message } });
+    }
+    if (!reservation.reserved) {
+      return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
+    }
+  }
   const validation = validate('job', body);
   if (!validation.valid) {
+    if (idempotencyKey) abandon(db, 'POST /api/jobs', idempotencyKey);
     return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: validation.errors.join('; ') } });
   }
   const task = typeof body.task === 'string' ? body.task.trim() : '';
   if (!task || task.length > 20000) {
+    if (idempotencyKey) abandon(db, 'POST /api/jobs', idempotencyKey);
     return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Task is required and must be at most 20,000 characters.' } });
   }
   const providerIds = Array.isArray(body.providerIds) ? body.providerIds.slice(0, 10) : [];
   if (!providerIds.length) {
+    if (idempotencyKey) abandon(db, 'POST /api/jobs', idempotencyKey);
     return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'At least one provider is required.' } });
   }
   const depth = Number(body.depth || 2);
@@ -198,11 +235,17 @@ app.post('/api/jobs', async (request, reply) => {
   const sessionId = crypto.randomUUID();
   const jobId = crypto.randomUUID();
   const settings = {
+    task,
+    providerIds,
     depth,
     maxIterations: body.maxIterations || 3,
     mode: body.mode || 'answer',
     language: body.language || '',
     autonomy: body.autonomy || 'guided',
+    maxTokens: body.maxTokens || 100000,
+    maxProviderTokens: body.maxProviderTokens || 40000,
+    roleConfig: body.roleConfig || {},
+    autonomyScope: body.autonomyScope || {},
     maxRuntimeMs: body.maxRuntimeMs || 180000
   };
   db.prepare(`
@@ -214,7 +257,10 @@ app.post('/api/jobs', async (request, reply) => {
     VALUES (?, ?, 'queued', ?, ?, '{}', NULL)
   `  ).run(jobId, sessionId, now, JSON.stringify({
     maxRuntimeMs: body.maxRuntimeMs || 180000,
-    maxIterations: body.maxIterations || 3
+    roleConfig: body.roleConfig || {},
+    maxIterations: body.maxIterations || 3,
+    maxTokens: body.maxTokens || 100000,
+    maxProviderTokens: body.maxProviderTokens || 40000
   }));
   saveEvent(jobId, 'job.created', { status: 'queued', providerIds });
 
@@ -258,7 +304,9 @@ app.post('/api/jobs', async (request, reply) => {
     pauseStates.delete(jobId);
   });
 
-  return reply.code(202).send({ id: jobId, sessionId, status: 'queued' });
+  const response = { id: jobId, sessionId, status: 'queued' };
+  if (idempotencyKey) complete(db, 'POST /api/jobs', idempotencyKey, 202, response);
+  return reply.code(202).send(response);
 });
 
 app.get('/api/jobs/:id', async (request, reply) => {
@@ -287,6 +335,7 @@ app.get('/api/jobs/:id/candidates', async (request) => ({
     weaknesses: jsonValue(row.weaknesses_json, '[]'),
     risks: jsonValue(row.risks_json, '[]'),
     testsNeeded: jsonValue(row.tests_needed_json, '[]'),
+    evidence: jsonValue(row.evidence_json, '[]'),
     noveltyAssessment: jsonValue(row.novelty_assessment_json, '{}'),
     evaluationSummary: jsonValue(row.evaluation_summary_json, '{}')
   }))
@@ -304,9 +353,49 @@ app.get('/api/jobs/:id/requirement-coverage', async (request) => ({
   coverage: db.prepare('SELECT * FROM requirement_coverage WHERE job_id=? ORDER BY requirement_id').all(request.params.id)
 }));
 
+app.get('/api/jobs/:id/exploration-runs', async (request) => ({
+  explorationRuns: db.prepare(
+    'SELECT * FROM exploration_runs WHERE job_id=? ORDER BY created_at'
+  ).all(request.params.id)
+}));
+
 app.get('/api/jobs/:id/benchmark-runs', async (request) => ({
   benchmarkRuns: db.prepare('SELECT * FROM benchmark_runs WHERE job_id=? ORDER BY created_at').all(request.params.id)
 }));
+
+app.get('/api/jobs/:id/failure-records', async (request) => ({
+  failureRecords: db.prepare('SELECT * FROM failure_records WHERE job_id=? ORDER BY created_at').all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/metrics', async (request) => ({
+  metrics: calculateMissionMetrics(db, request.params.id)
+}));
+
+app.get('/api/jobs/:id/roles', async (request) => ({
+  assignments: db.prepare('SELECT * FROM role_assignments WHERE job_id=? ORDER BY role_id').all(request.params.id),
+  performance: db.prepare('SELECT * FROM role_performance WHERE job_id=? ORDER BY created_at').all(request.params.id)
+}));
+
+app.get('/api/benchmarks', async () => ({
+  benchmarks: Object.values(BENCHMARKS)
+}));
+
+app.post('/api/benchmarks/:id/run', async (request, reply) => {
+  const benchmark = BENCHMARKS[request.params.id];
+  if (!benchmark) return reply.code(404).send({ error: { code: 'UNKNOWN_BENCHMARK', message: 'Benchmark not found.' } });
+  const job = db.prepare('SELECT id FROM jobs WHERE id=?').get(request.body?.jobId);
+  if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+  const result = {
+    benchmarkId: benchmark.id,
+    baselineType: request.body?.baselineType || 'previous-council',
+    rubric: benchmark.rubric,
+    constraints: benchmark.constraints,
+    successCriteria: benchmark.successCriteria,
+    uncertainty: 'No external human baseline was used.'
+  };
+  recordBenchmark(db, job.id, benchmark.id, result.baselineType, result, request.body?.sampleSize || 1);
+  return { recorded: true, result };
+});
 
 for (const [route, table] of [
   ['sources', 'sources'],
@@ -320,20 +409,221 @@ for (const [route, table] of [
   }));
 }
 
+app.post('/api/jobs/:id/approvals', async (request, reply) => {
+  const job = db.prepare('SELECT id FROM jobs WHERE id=?').get(request.params.id);
+  if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+  const actionSummary = typeof request.body?.actionSummary === 'string'
+    ? request.body.actionSummary.slice(0, 500)
+    : '';
+  if (!actionSummary) {
+    return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'actionSummary is required.' } });
+  }
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO approvals(
+      id, job_id, stage_id, action_summary, requested_permissions_json,
+      status, requested_at, expires_at, decided_at
+    ) VALUES (?, ?, NULL, ?, ?, 'pending', ?, ?, NULL)
+  `).run(
+    id, request.params.id, actionSummary,
+    JSON.stringify(request.body?.requestedPermissions || {}),
+    now, new Date(Date.now() + 10 * 60 * 1000).toISOString()
+  );
+  return { id, status: 'pending' };
+});
+
+app.post('/api/tools/run', async (request, reply) => {
+  const body = request.body || {};
+  const approval = db.prepare('SELECT * FROM approvals WHERE id=?').get(body.approvalId);
+  if (!approval) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Approval not found.' } });
+  if (approval.status !== 'approved') {
+    return reply.code(409).send({ error: { code: 'APPROVAL_REQUIRED', message: 'The tool action is not approved.' } });
+  }
+  const tool = TOOL_REGISTRY[body.toolName];
+  if (!tool) return reply.code(400).send({ error: { code: 'UNKNOWN_TOOL', message: 'Tool is not registered.' } });
+  const job = db.prepare('SELECT id, session_id FROM jobs WHERE id=?').get(approval.job_id);
+  if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+  const session = db.prepare('SELECT settings_json FROM sessions WHERE id=?').get(job.session_id);
+  const settings = jsonValue(session?.settings_json, '{}');
+  if (body.toolName === 'sandboxed-node' && settings.autonomy !== 'manual' && settings.autonomy !== 'guided') {
+    return reply.code(403).send({ error: { code: 'AUTONOMY_BLOCKED', message: 'Sandboxed code requires Guided or Manual approval.' } });
+  }
+  const runId = crypto.randomUUID();
+  const startedAt = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO tool_runs(
+      id, job_id, stage_id, tool_name, permission_scope, input_summary_json,
+      output_ref, status, started_at, finished_at, error_summary
+    ) VALUES (?, ?, NULL, ?, ?, ?, NULL, 'running', ?, NULL, NULL)
+  `).run(
+    runId, approval.job_id, body.toolName, tool.permissionScope,
+    JSON.stringify({ inputKeys: Object.keys(body.input || {}) }), startedAt
+  );
+  try {
+    const output = await runTool(body.toolName, body.input || {});
+    db.prepare(`
+      UPDATE tool_runs SET output_ref=?, status='succeeded', finished_at=? WHERE id=?
+    `).run(JSON.stringify(output).slice(0, 20000), new Date().toISOString(), runId);
+    return { id: runId, status: 'succeeded', output };
+  } catch (error) {
+    db.prepare(`
+      UPDATE tool_runs SET status='failed', finished_at=?, error_summary=? WHERE id=?
+    `).run(new Date().toISOString(), error.message.slice(0, 500), runId);
+    return reply.code(400).send({ error: { code: error.code || 'TOOL_FAILED', message: error.message } });
+  }
+});
+
+app.post('/api/research/fetch', async (request, reply) => {
+  const body = request.body || {};
+  const job = db.prepare('SELECT id FROM jobs WHERE id=?').get(body.jobId);
+  if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
+  try {
+    const result = await safeFetch(body.url);
+    const id = crypto.randomUUID();
+    db.prepare(`
+      INSERT INTO sources(
+        id, job_id, url, title, publisher, published_at, retrieved_at,
+        excerpt, source_type, quality_notes
+      ) VALUES (?, ?, ?, NULL, NULL, NULL, ?, ?, 'fetched', 'Fetched through bounded URL safety checks.')
+    `).run(id, body.jobId, result.url, new Date().toISOString(), result.text.slice(0, 5000), result.contentType);
+    return { id, url: result.url, contentType: result.contentType, bytes: result.bytes, text: result.text.slice(0, 5000) };
+  } catch (error) {
+    return reply.code(400).send({ error: { code: 'UNSAFE_URL', message: error.message } });
+  }
+});
+
+app.post('/api/sessions/:id/duplicate', async (request, reply) => {
+  const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+  if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO sessions(
+      id, title, created_at, updated_at, status, task_blueprint_json,
+      final_output, settings_json
+    ) VALUES (?, ?, ?, ?, 'duplicated', ?, ?, ?)
+  `).run(
+    id, `${session.title} (copy)`, now, now, session.task_blueprint_json,
+    session.final_output, session.settings_json
+  );
+  return { id, status: 'duplicated' };
+});
+
+app.get('/api/sessions/:id/pdf', async (request, reply) => {
+  const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+  if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+  const chunks = [];
+  const document = new PDFDocument({ margin: 50 });
+  document.on('data', chunk => chunks.push(chunk));
+  const completed = new Promise((resolve, reject) => {
+    document.on('end', resolve);
+    document.on('error', reject);
+  });
+  document.fontSize(22).text(session.title || 'Council answer');
+  document.moveDown();
+  document.fontSize(12).text(session.final_output || 'No final answer was produced.', {
+    width: 495,
+    lineGap: 3
+  });
+  document.end();
+  await completed;
+  return reply.type('application/pdf').send(Buffer.concat(chunks));
+});
+
+app.post('/api/backup', async () => {
+  const backupDir = path.join(DATA_DIR, 'backups');
+  fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+  const file = path.join(backupDir, `council-${Date.now()}.sqlite`);
+  db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+  return { file: path.basename(file), createdAt: new Date().toISOString() };
+});
+
+app.post('/api/restore', async (request, reply) => {
+  const fileName = request.body?.file;
+  if (!/^[a-zA-Z0-9_.-]+\.sqlite$/.test(fileName || '')) {
+    return reply.code(400).send({ error: { code: 'INVALID_BACKUP', message: 'Invalid backup filename.' } });
+  }
+  const file = path.join(DATA_DIR, 'backups', fileName);
+  if (!fs.existsSync(file)) {
+    return reply.code(404).send({ error: { code: 'BACKUP_NOT_FOUND', message: 'Backup not found.' } });
+  }
+  const tables = [
+    'schema_migrations', 'sessions', 'jobs', 'stages', 'candidates', 'sources',
+    'claims', 'experiments', 'evaluations', 'decisions', 'usage',
+    'exploration_runs', 'candidate_relationships', 'requirement_coverage',
+    'job_events', 'tool_runs', 'approvals', 'provider_profiles', 'settings',
+    'subtasks', 'benchmark_runs'
+  ];
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    db.prepare('ATTACH DATABASE ? AS restore_backup').run(file);
+    db.exec('BEGIN IMMEDIATE');
+    for (const table of tables) {
+      db.prepare(`DELETE FROM main.${table}`).run();
+      db.prepare(`INSERT INTO main.${table} SELECT * FROM restore_backup.${table}`).run();
+    }
+    db.exec('COMMIT');
+    db.prepare('DETACH DATABASE restore_backup').run();
+  } catch (error) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {}
+    try {
+      db.prepare('DETACH DATABASE restore_backup').run();
+    } catch {}
+    throw error;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+  return { restored: true, file: fileName };
+});
+
 app.post('/api/jobs/:id/cancel', async (request, reply) => {
+  const idempotencyKey = request.headers['idempotency-key'];
+  let reservation;
+  if (idempotencyKey) {
+    try {
+      reservation = reserve(db, 'POST /api/jobs/:id/cancel', idempotencyKey, { id: request.params.id });
+    } catch (error) {
+      return reply.code(409).send({ error: { code: error.code, message: error.message } });
+    }
+    if (!reservation.reserved) {
+      return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
+    }
+  }
   const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
   if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
   if (['completed', 'failed', 'cancelled'].includes(job.status)) {
-    return { status: job.status };
+    const response = { status: job.status };
+    if (idempotencyKey) complete(db, 'POST /api/jobs/:id/cancel', idempotencyKey, 200, response);
+    return response;
   }
   const controller = abortControllers.get(request.params.id);
   if (controller) controller.abort();
   db.prepare("UPDATE jobs SET status='cancelling', cancelled_at=? WHERE id=?").run(new Date().toISOString(), request.params.id);
   saveEvent(request.params.id, 'job.cancelled', { status: 'cancelling' });
-  return { status: 'cancelling' };
+  const response = { status: 'cancelling' };
+  if (idempotencyKey) complete(db, 'POST /api/jobs/:id/cancel', idempotencyKey, 200, response);
+  return response;
 });
 
 app.post('/api/approvals/:id/decision', async (request, reply) => {
+  const idempotencyKey = request.headers['idempotency-key'];
+  let reservation;
+  if (idempotencyKey) {
+    try {
+      reservation = reserve(db, 'POST /api/approvals/:id/decision', idempotencyKey, {
+        id: request.params.id,
+        decision: request.body?.decision
+      });
+    } catch (error) {
+      return reply.code(409).send({ error: { code: error.code, message: error.message } });
+    }
+    if (!reservation.reserved) {
+      return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
+    }
+  }
   const approval = db.prepare('SELECT id, status FROM approvals WHERE id=?').get(request.params.id);
   if (!approval) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Approval not found.' } });
   if (approval.status !== 'pending') {
@@ -343,7 +633,9 @@ app.post('/api/approvals/:id/decision', async (request, reply) => {
   if (!status) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Decision must be approved or rejected.' } });
   db.prepare("UPDATE approvals SET status=?, decided_at=? WHERE id=?")
     .run(status, new Date().toISOString(), request.params.id);
-  return { id: request.params.id, status };
+  const response = { id: request.params.id, status };
+  if (idempotencyKey) complete(db, 'POST /api/approvals/:id/decision', idempotencyKey, 200, response);
+  return response;
 });
 
 app.post('/api/jobs/:id/pause', async (request, reply) => {
@@ -359,18 +651,73 @@ app.post('/api/jobs/:id/pause', async (request, reply) => {
 });
 
 app.post('/api/jobs/:id/resume', async (request, reply) => {
+  const idempotencyKey = request.headers['idempotency-key'];
+  let reservation;
+  if (idempotencyKey) {
+    try {
+      reservation = reserve(db, 'POST /api/jobs/:id/resume', idempotencyKey, { id: request.params.id });
+    } catch (error) {
+      return reply.code(409).send({ error: { code: error.code, message: error.message } });
+    }
+    if (!reservation.reserved) {
+      return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
+    }
+  }
   const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
   if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-  if (job.status !== 'paused') {
-    return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Only a paused job can be resumed.' } });
+  if (!['paused', 'interrupted'].includes(job.status)) {
+    return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Only a paused or interrupted job can be resumed.' } });
   }
   const pauseState = pauseStates.get(request.params.id);
   if (pauseState) {
     pauseState.requested = false;
     pauseState.resolve?.();
   }
+  if (job.status === 'interrupted') {
+    const session = db.prepare(`
+      SELECT settings_json FROM sessions WHERE id=(SELECT session_id FROM jobs WHERE id=?)
+    `).get(request.params.id);
+    const settings = jsonValue(session?.settings_json, '{}');
+    if (!settings.task || !Array.isArray(settings.providerIds) || settings.providerIds.length < 3) {
+      return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Resume context is incomplete.' } });
+    }
+    const controller = new AbortController();
+    abortControllers.set(request.params.id, controller);
+    const pauseState = { requested: false, resolve: null, wait: null };
+    pauseStates.set(request.params.id, pauseState);
+    db.prepare("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL WHERE id=?")
+      .run(request.params.id);
+    Promise.resolve(runIntelligenceLoop({
+      db,
+      providerManager,
+      jobId: request.params.id,
+      task: settings.task,
+      providerIds: settings.providerIds,
+      depth: settings.depth || 2,
+      maxIterations: settings.maxIterations || 3,
+      mode: settings.mode || 'answer',
+      language: settings.language || '',
+      maxRuntimeMs: settings.maxRuntimeMs || 180000,
+      roleConfig: settings.roleConfig || {},
+      abortSignal: controller.signal,
+      pauseState,
+      resume: true
+    })).catch(error => {
+      const status = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
+      db.prepare("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?")
+        .run(status, new Date().toISOString(), error.message, request.params.id);
+    }).finally(() => {
+      abortControllers.delete(request.params.id);
+      pauseStates.delete(request.params.id);
+    });
+    const response = { status: 'running', resumed: true };
+    if (idempotencyKey) complete(db, 'POST /api/jobs/:id/resume', idempotencyKey, 200, response);
+    return response;
+  }
   db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(request.params.id);
-  return { status: 'running' };
+  const response = { status: 'running', resumed: false };
+  if (idempotencyKey) complete(db, 'POST /api/jobs/:id/resume', idempotencyKey, 200, response);
+  return response;
 });
 
 app.get('/api/jobs/:id/events', async (request, reply) => {

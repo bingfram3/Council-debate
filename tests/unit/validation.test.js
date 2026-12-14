@@ -12,6 +12,10 @@ test('task and job schemas reject malformed structured input', () => {
     assumptions: [],
     unknowns: [],
     required_capabilities: ['code'],
+    required_evidence: [],
+    required_tools: [],
+    clarifying_questions: [],
+    difficulty: 'medium',
     risk_level: 'medium',
     output_format: 'answer',
     language: 'English'

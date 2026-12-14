@@ -12,6 +12,10 @@
     "language": { "type": "string", "maxLength": 80 },
     "maxRuntimeMs": { "type": "integer", "minimum": 30000, "maximum": 600000 },
     "maxIterations": { "type": "integer", "minimum": 1, "maximum": 10 },
+    "maxTokens": { "type": "integer", "minimum": 1000, "maximum": 1000000 },
+    "maxProviderTokens": { "type": "integer", "minimum": 1000, "maximum": 500000 },
+    "roleConfig": { "type": "object" },
+    "autonomyScope": { "type": "object" },
     "autonomy": { "enum": ["automatic", "guided", "manual"] }
   }
 }

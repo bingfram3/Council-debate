@@ -66,12 +66,28 @@
           <input id="iterations" type="number" min="1" max="10" value="3">
         </div>
         <div>
+          <label for="tokens">Maximum job tokens</label>
+          <input id="tokens" type="number" min="1000" max="1000000" value="100000">
+        </div>
+        <div>
+          <label for="provider-tokens">Maximum tokens per provider</label>
+          <input id="provider-tokens" type="number" min="1000" max="500000" value="40000">
+        </div>
+        <div>
           <label for="autonomy">Autonomy mode</label>
           <select id="autonomy">
             <option value="automatic">Automatic (scoped)</option>
             <option value="guided" selected>Guided</option>
             <option value="manual">Manual</option>
           </select>
+        </div>
+        <div>
+          <label for="role-config">Role configuration JSON</label>
+          <input id="role-config" placeholder='{"strategist":{"capabilities":["planning"]}}'>
+        </div>
+        <div>
+          <label for="autonomy-scope">Autonomy scope JSON</label>
+          <input id="autonomy-scope" placeholder='{"network":false,"tools":["calculator"]}'>
         </div>
       </div>
       <fieldset>
@@ -92,17 +108,37 @@
       <div class="phase" id="phase">THINK → EXPLORE → INVENT → CHALLENGE → IMPROVE → VERIFY → DELIVER</div>
       <div id="activity" class="activity empty">No active job.</div>
       <div id="stage-summary" class="stage-summary"></div>
+      <div id="metrics" class="metrics"></div>
+      <div id="role-plan" class="empty"></div>
     </section>
 
     <section class="panel" aria-labelledby="candidate-heading">
       <h2 id="candidate-heading">Solution-space map</h2>
       <div id="candidates" class="cards empty">Candidates appear here after exploration.</div>
       <div id="subtasks" class="subtasks"></div>
+      <div id="solution-space" class="empty"></div>
     </section>
 
     <section class="panel" aria-labelledby="research-heading">
       <h2 id="research-heading">Research and claims</h2>
       <div id="research" class="empty">Research records appear here.</div>
+      <label for="research-url">Fetch a URL safely</label>
+      <div class="actions">
+        <input id="research-url" type="url" placeholder="https://example.com">
+        <button id="fetch-url" type="button" disabled>Fetch URL</button>
+      </div>
+      <div id="research-result" class="empty"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="tool-heading">
+      <h2 id="tool-heading">Sandboxed tools and approval</h2>
+      <label for="tool-code">JavaScript to run in bubblewrap sandbox</label>
+      <textarea id="tool-code" rows="5" placeholder="console.log('sandbox-ok')"></textarea>
+      <div class="actions">
+        <button id="run-code" type="button" disabled>Request sandbox run</button>
+        <button id="approve-code" type="button" disabled>Approve and run</button>
+      </div>
+      <div id="tool-output" class="empty">No tool execution yet.</div>
     </section>
 
     <section class="panel" aria-labelledby="answer-heading">
@@ -115,6 +151,7 @@
           <button id="download-html" type="button" disabled>Download .html</button>
           <button id="download-text" type="button" disabled>Download .txt</button>
           <button id="print-pdf" type="button" disabled>Print / PDF</button>
+          <button id="download-pdf" type="button" disabled>Download PDF</button>
           <button id="export" type="button" disabled>Export session</button>
         </div>
       </div>
@@ -125,6 +162,10 @@
       <h2 id="history-heading">Session history</h2>
       <label for="session-search">Search sessions</label>
       <input id="session-search" placeholder="Search title or task">
+      <div class="actions">
+        <button id="backup" type="button">Create database backup</button>
+        <button id="restore" type="button">Restore latest backup</button>
+      </div>
       <div id="sessions" class="empty">No sessions yet.</div>
     </section>
   </main>

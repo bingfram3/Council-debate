@@ -21,8 +21,13 @@ function startMockProvider() {
         } catch {
           payload = {};
         }
-        const user = payload.messages?.[1]?.content || '';
-        const system = payload.messages?.[0]?.content || '';
+        const isGemini = Boolean(payload.systemInstruction);
+        const user = isGemini
+          ? payload.contents?.[0]?.parts?.[0]?.text || ''
+          : payload.messages?.[1]?.content || '';
+        const system = isGemini
+          ? payload.systemInstruction?.parts?.[0]?.text || ''
+          : payload.messages?.[0]?.content || '';
         let content;
         if (system.includes('task analyzer')) {
           content = JSON.stringify({
@@ -33,6 +38,10 @@ function startMockProvider() {
             assumptions: [],
             unknowns: [],
             required_capabilities: ['planning'],
+            required_evidence: ['current API behavior'],
+            required_tools: ['calculator'],
+            clarifying_questions: [],
+            difficulty: 'medium',
             risk_level: 'medium',
             output_format: 'answer',
             language: 'English',
@@ -48,12 +57,61 @@ function startMockProvider() {
             title: `Candidate ${user.includes('Practical') ? 'A' : 'B'}`,
             approach: 'Use a bounded, evidence-aware workflow.',
             method: 'Frame the task, explore alternatives, challenge, evaluate, and synthesize.',
+            principle: 'Bounded evidence-aware decision making',
+            difference_from_known_approaches: 'Combines independent candidate generation with explicit evidence status.',
+            feasibility: 'Feasible with configured providers and local persistence.',
+            evidence: ['Mock evidence: bounded workflows are traceable.'],
+            novelty_status: 'hypothesis',
             assumptions: ['The task is well-defined'],
             advantages: ['Traceable'],
             weaknesses: ['Requires provider access'],
             risks: ['External service outage'],
             tests_needed: ['Run a smoke test'],
             novelty: 'Not independently researched.'
+          });
+        } else if (system.includes('research planner')) {
+          content = JSON.stringify({
+            questions: [{
+              id: 'Q1',
+              question: 'What evidence supports a bounded local-first workflow?',
+              importance: 'high',
+              required: true
+            }],
+            queries: [{
+              id: 'RQ1',
+              question_id: 'Q1',
+              query: 'bounded local-first workflow evidence',
+              expected_source_type: 'primary-or-authoritative',
+              independent: true
+            }],
+            gaps: []
+          });
+        } else if (system.includes('provider-native search researcher')) {
+          content = JSON.stringify({
+            sources: [{
+              url: 'https://example.com/research',
+              title: 'Mock research source',
+              publisher: 'Mock',
+              published_at: '2026-01-01',
+              excerpt: 'A bounded workflow is suitable.',
+              source_type: 'retrieved',
+              quality_notes: 'Mock source for verification.',
+              relevance_score: 0.9,
+              independence_group: 'example.com'
+            }],
+            summary: 'A bounded workflow is supported by the mock source.',
+            gaps: []
+          });
+        } else if (system.includes('rigorous fact-checker')) {
+          content = JSON.stringify({
+            claims: [{
+              claim: 'A bounded workflow can be verified.',
+              status: 'supported',
+              source_urls: ['https://example.com/research'],
+              rationale: 'The retrieved source excerpt supports the claim.'
+            }],
+            contradictions: [],
+            unresolved: []
           });
         } else if (system.includes('research analyst')) {
           content = JSON.stringify({
@@ -111,6 +169,28 @@ function startMockProvider() {
             missing: [],
             uncertainty: []
           });
+        } else if (system.includes('agent build-spec architect')) {
+          content = JSON.stringify({
+            title: 'Spécification de construction',
+            sections: [
+              { title: 'Portée', must: ['All constraints'] },
+              { title: 'Architecture', must: ['Exact stack'] },
+              { title: 'Implémentation', must: ['Every file'] },
+              { title: 'Tests', must: ['Concrete cases'] }
+            ]
+          });
+        } else if (system.includes('specification contract writer')) {
+          content = '## Contract\n- Stack: Node.js 24\n- File: backend/server.js';
+        } else if (system.includes('build-spec section writer')) {
+          content = '## Section\nComplete section output.';
+        } else if (system.includes('specification traceability auditor')) {
+          content = JSON.stringify({
+            matrix: [{ requirement: 'Use local-first architecture', section: 'Architecture', status: 'covered', evidence: 'Contract' }],
+            missing: [],
+            contradictions: []
+          });
+        } else if (system.includes('cross-section consistency auditor')) {
+          content = 'No cross-section contradictions found.';
         } else if (system.includes('agent build specification')) {
           content = user.includes('Output language: French')
             ? '# Spécification de construction\n\n## Portée\nUne application locale fiable.'
@@ -122,7 +202,16 @@ function startMockProvider() {
         }
 
         response.writeHead(200, { 'content-type': 'application/json' });
-        response.end(JSON.stringify({
+        response.end(JSON.stringify(isGemini ? {
+          candidates: [{
+            content: { parts: [{ text: content }] },
+            finishReason: 'STOP'
+          }],
+          usageMetadata: {
+            promptTokenCount: 20,
+            candidatesTokenCount: 10
+          }
+        } : {
           choices: [{
             message: { content },
             finish_reason: 'stop'

@@ -6,6 +6,37 @@ class ProviderManager {
   constructor({ db, secretFile }) {
     this.db = db;
     this.secretFile = secretFile;
+    this.globalActive = 0;
+    this.providerActive = new Map();
+    this.globalQueue = [];
+    this.providerQueues = new Map();
+    this.globalLimit = 4;
+    this.providerLimit = 2;
+  }
+
+  async withConcurrency(providerId, operation) {
+    const providerActive = this.providerActive.get(providerId) || 0;
+    if (this.globalActive < this.globalLimit && providerActive < this.providerLimit) {
+      this.globalActive += 1;
+      this.providerActive.set(providerId, providerActive + 1);
+      try {
+        return await operation();
+      } finally {
+        this.globalActive -= 1;
+        this.providerActive.set(providerId, (this.providerActive.get(providerId) || 1) - 1);
+        const globalNext = this.globalQueue.shift();
+        if (globalNext) globalNext();
+        const providerNext = this.providerQueues.get(providerId)?.shift();
+        if (providerNext) providerNext();
+      }
+    }
+    await new Promise(resolve => {
+      this.globalQueue.push(resolve);
+      const queue = this.providerQueues.get(providerId) || [];
+      queue.push(resolve);
+      this.providerQueues.set(providerId, queue);
+    });
+    return this.withConcurrency(providerId, operation);
   }
 
   list() {
@@ -126,7 +157,7 @@ class ProviderManager {
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        return await adapter(profile, profile.key, request);
+        return await this.withConcurrency(id, () => adapter(profile, profile.key, request));
       } catch (error) {
         lastError = error;
         if (!error.retryable || attempt === 2) throw error;

@@ -40,6 +40,30 @@
     testProvider: id => request(`/api/providers/${encodeURIComponent(id)}/test`, { method: 'POST' }),
     createJob: body => request('/api/jobs', { method: 'POST', body: JSON.stringify(body) }),
     job: id => request(`/api/jobs/${encodeURIComponent(id)}`),
+    metrics: id => request(`/api/jobs/${encodeURIComponent(id)}/metrics`),
+    failureRecords: id => request(`/api/jobs/${encodeURIComponent(id)}/failure-records`),
+    createApproval: (id, body) => request(`/api/jobs/${encodeURIComponent(id)}/approvals`, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+    approve: id => request(`/api/approvals/${encodeURIComponent(id)}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision: 'approved' })
+    }),
+    runTool: body => request('/api/tools/run', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+    fetchUrl: (jobId, url) => request('/api/research/fetch', {
+      method: 'POST',
+      body: JSON.stringify({ jobId, url })
+    }),
+    duplicateSession: id => request(`/api/sessions/${encodeURIComponent(id)}/duplicate`, { method: 'POST' }),
+    backup: () => request('/api/backup', { method: 'POST' }),
+    restore: file => request('/api/restore', {
+      method: 'POST',
+      body: JSON.stringify({ file })
+    }),
     stages: id => request(`/api/jobs/${encodeURIComponent(id)}/stages`),
     stages: id => request(`/api/jobs/${encodeURIComponent(id)}/stages`),
     candidates: id => request(`/api/jobs/${encodeURIComponent(id)}/candidates`),
@@ -50,6 +74,7 @@
     resume: id => request(`/api/jobs/${encodeURIComponent(id)}/resume`, { method: 'POST' }),
     subtasks: id => request(`/api/jobs/${encodeURIComponent(id)}/subtasks`),
     relationships: id => request(`/api/jobs/${encodeURIComponent(id)}/relationships`),
+    explorationRuns: id => request(`/api/jobs/${encodeURIComponent(id)}/exploration-runs`),
     requirementCoverage: id => request(`/api/jobs/${encodeURIComponent(id)}/requirement-coverage`),
     sessions: query => request(`/api/sessions${query ? `?query=${encodeURIComponent(query)}` : ''}`),
     session: id => request(`/api/sessions/${encodeURIComponent(id)}`),
@@ -57,6 +82,13 @@
     exportSession: id => request('/api/export', {
       method: 'POST',
       body: JSON.stringify({ sessionId: id })
-    })
+    }),
+    pdf: async id => {
+      const response = await fetch(`/api/sessions/${encodeURIComponent(id)}/pdf`, {
+        headers: { 'x-council-token': token }
+      });
+      if (!response.ok) throw new Error('PDF export failed.');
+      return response.blob();
+    }
   };
 })();

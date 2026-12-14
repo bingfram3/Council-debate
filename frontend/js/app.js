@@ -19,6 +19,8 @@
   let currentJob = null;
   let currentSession = null;
   let eventSource = null;
+  let currentApproval = null;
+  let latestBackup = null;
 
   function providerRows() {
     $('providers').innerHTML = providers.map(profile => `
@@ -211,7 +213,11 @@
     const stageData = await CouncilApi.stages(jobId);
     const subtaskData = await CouncilApi.subtasks(jobId);
     const relationshipData = await CouncilApi.relationships(jobId);
+    const explorationData = await CouncilApi.explorationRuns(jobId);
     const coverageData = await CouncilApi.requirementCoverage(jobId);
+    const metricsData = await CouncilApi.metrics(jobId);
+    const failureData = await CouncilApi.failureRecords(jobId);
+    const rolePlan = data.session.settings?.rolePlan;
     $('candidates').classList.remove('empty');
     $('candidates').innerHTML = candidateData.candidates.map(candidate => `
       <article class="card">
@@ -219,6 +225,11 @@
         <h3>${escapeHtml(candidate.title)}</h3>
         <p>${escapeHtml(candidate.approach)}</p>
         <p><strong>Method:</strong> ${escapeHtml(candidate.method)}</p>
+        <p><strong>Principle:</strong> ${escapeHtml(candidate.principle)}</p>
+        <p><strong>Difference:</strong> ${escapeHtml(candidate.difference_from_known_approaches)}</p>
+        <p><strong>Feasibility:</strong> ${escapeHtml(candidate.feasibility)}</p>
+        <p><strong>Novelty:</strong> ${escapeHtml(candidate.novelty_status)}</p>
+        <p><strong>Evidence:</strong> ${escapeHtml(candidate.evidence.join('; ') || 'No candidate evidence recorded.')}</p>
         <p><strong>Risks:</strong> ${escapeHtml(candidate.risks.join('; '))}</p>
       </article>
     `).join('');
@@ -240,6 +251,29 @@
         ? `<p class="empty">${coverageData.coverage.length} requirement(s) tracked.</p>`
         : ''
     );
+    const solutionSpace = data.session.settings?.solutionSpace;
+    $('solution-space').classList.remove('empty');
+    $('solution-space').innerHTML = solutionSpace
+      ? `<strong>Solution-space map:</strong> ${escapeHtml(solutionSpace.warning || 'Candidate pool was diverse.')}
+        <br><strong>Average similarity:</strong> ${escapeHtml(solutionSpace.convergence?.averageSimilarity ?? 0)}
+        <br><strong>Unexplored directions:</strong> ${escapeHtml((solutionSpace.unexploredDirections || []).join(', ') || 'none')}
+        <br><strong>Exploration runs:</strong> ${explorationData.explorationRuns.length}`
+      : `Exploration runs: ${explorationData.explorationRuns.length}`;
+    $('metrics').innerHTML = Object.entries(metricsData.metrics)
+      .filter(([key]) => key !== 'limitation')
+      .map(([key, value]) => `<span class="stage">${escapeHtml(key)} · ${escapeHtml(value)}</span>`)
+      .join('');
+    $('role-plan').classList.remove('empty');
+    $('role-plan').innerHTML = rolePlan
+      ? `<strong>Role assignments:</strong> ${Object.entries(rolePlan.assignments || {})
+          .map(([role, assignment]) => `${escapeHtml(role)} → ${escapeHtml(assignment.providerType)}`
+          ).join(', ')}${rolePlan.limitation ? `<br><strong>Independence limitation:</strong> ${escapeHtml(rolePlan.limitation)}` : ''}`
+      : 'No role plan was recorded.';
+    $('metrics').insertAdjacentHTML('beforeend',
+      failureData.failureRecords.length
+        ? `<span class="stage">failure records · ${failureData.failureRecords.length}</span>`
+        : ''
+    );
     $('research').classList.remove('empty');
     $('research').innerHTML = [
       ...sourceData.sources.map(source =>
@@ -257,6 +291,7 @@
     $('download-html').disabled = false;
     $('download-text').disabled = false;
     $('print-pdf').disabled = false;
+    $('download-pdf').disabled = false;
     $('export').disabled = false;
     $('stop').disabled = true;
     $('pause').disabled = true;
@@ -280,17 +315,22 @@
         mode: $('mode').value,
         language: $('language').value,
         maxIterations: Number($('iterations').value),
+        maxTokens: Number($('tokens').value),
+        maxProviderTokens: Number($('provider-tokens').value),
         autonomy: $('autonomy').value,
+        roleConfig: JSON.parse($('role-config').value || '{}'),
+        autonomyScope: JSON.parse($('autonomy-scope').value || '{}'),
         maxRuntimeMs: Number($('runtime').value) * 1000
       });
       currentJob = { id: result.id, status: result.status };
       currentSession = { id: result.sessionId };
       $('stop').disabled = false;
       $('pause').disabled = false;
+      $('run-code').disabled = false;
+      $('fetch-url').disabled = false;
       $('job-message').textContent = 'Council job queued.';
       setActivity('Queued — waiting for the local scheduler.');
       connectEvents(result.id);
-      setTimeout(() => loadCompletedJob(result.id), 1500);
     } catch (error) {
       $('job-message').textContent = error.message;
     }
@@ -317,6 +357,49 @@
     $('pause').disabled = false;
     $('resume').disabled = true;
     setActivity('Job resumed.');
+  });
+
+  $('run-code').addEventListener('click', async () => {
+    if (!currentJob) return;
+    try {
+      const approval = await CouncilApi.createApproval(currentJob.id, {
+        actionSummary: 'Run JavaScript in a restricted bubblewrap sandbox.',
+        requestedPermissions: { sandbox: true, network: false, filesystem: 'none' }
+      });
+      currentApproval = approval.id;
+      $('approve-code').disabled = false;
+      $('tool-output').textContent = 'Approval pending. A human must approve this exact sandbox action.';
+    } catch (error) {
+      $('tool-output').textContent = error.message;
+    }
+  });
+
+  $('approve-code').addEventListener('click', async () => {
+    if (!currentApproval) return;
+    try {
+      await CouncilApi.approve(currentApproval);
+      const result = await CouncilApi.runTool({
+        approvalId: currentApproval,
+        toolName: 'sandboxed-node',
+        input: { code: $('tool-code').value, timeoutMs: 3000 }
+      });
+      $('tool-output').textContent = result.output.stdout || result.output.stderr || 'Sandbox completed with no output.';
+      $('approve-code').disabled = true;
+      currentApproval = null;
+    } catch (error) {
+      $('tool-output').textContent = error.message;
+    }
+  });
+
+  $('fetch-url').addEventListener('click', async () => {
+    if (!currentJob) return;
+    try {
+      const result = await CouncilApi.fetchUrl(currentJob.id, $('research-url').value);
+      $('research-result').classList.remove('empty');
+      $('research-result').textContent = `${result.url} · ${result.bytes} bytes · ${result.text.slice(0, 500)}`;
+    } catch (error) {
+      $('research-result').textContent = error.message;
+    }
   });
 
   $('export').addEventListener('click', async () => {
@@ -383,6 +466,17 @@
 
   $('print-pdf').addEventListener('click', () => window.print());
 
+  $('download-pdf').addEventListener('click', async () => {
+    if (!currentSession) return;
+    const blob = await CouncilApi.pdf(currentSession.id);
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `council-${currentSession.id}.pdf`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  });
+
   async function loadSessions(query = '') {
     const data = await CouncilApi.sessions(query);
     $('sessions').classList.remove('empty');
@@ -390,6 +484,7 @@
       <div class="session">
         <span><strong>${escapeHtml(session.title)}</strong><br><small>${escapeHtml(session.status)} · ${escapeHtml(session.updated_at)}</small></span>
         <button type="button" data-session="${escapeHtml(session.id)}">Open</button>
+        <button type="button" data-duplicate="${escapeHtml(session.id)}">Duplicate</button>
         <button type="button" class="danger" data-delete="${escapeHtml(session.id)}">Delete</button>
       </div>
     `).join('') : 'No sessions yet.';
@@ -400,6 +495,13 @@
   });
 
   $('sessions').addEventListener('click', async event => {
+    const duplicateButton = event.target.closest('[data-duplicate]');
+    if (duplicateButton) {
+      await CouncilApi.duplicateSession(duplicateButton.dataset.duplicate);
+      await loadSessions();
+      $('job-message').textContent = 'Session duplicated.';
+      return;
+    }
     const deleteButton = event.target.closest('[data-delete]');
     if (deleteButton) {
       await CouncilApi.deleteSession(deleteButton.dataset.delete);
@@ -419,7 +521,23 @@
     $('download-html').disabled = false;
     $('download-text').disabled = false;
     $('print-pdf').disabled = false;
+    $('download-pdf').disabled = false;
     $('export').disabled = false;
+  });
+
+  $('backup').addEventListener('click', async () => {
+    const result = await CouncilApi.backup();
+    latestBackup = result.file;
+    $('job-message').textContent = `Backup created: ${result.file}`;
+  });
+
+  $('restore').addEventListener('click', async () => {
+    if (!latestBackup) {
+      $('job-message').textContent = 'Create a backup first.';
+      return;
+    }
+    await CouncilApi.restore(latestBackup);
+    $('job-message').textContent = 'Backup restored.';
   });
 
   async function init() {

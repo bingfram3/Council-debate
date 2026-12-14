@@ -16,11 +16,16 @@ test('database migrations create the required Council records', () => {
       'sessions', 'jobs', 'stages', 'candidates', 'sources', 'claims',
       'experiments', 'evaluations', 'decisions', 'usage', 'exploration_runs',
       'candidate_relationships', 'requirement_coverage', 'job_events',
-      'tool_runs', 'approvals', 'provider_profiles'
+      'tool_runs', 'approvals', 'provider_profiles', 'role_assignments',
+      'role_performance'
     ]) {
       assert.ok(tables.has(table), `missing ${table}`);
     }
     assert.equal(db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+    assert.ok(tables.has('idempotency'));
+    const stageColumns = new Set(db.prepare('PRAGMA table_info(stages)').all().map(row => row.name));
+    assert.ok(stageColumns.has('reason_json'));
+    assert.ok(stageColumns.has('diagnostics_json'));
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });
