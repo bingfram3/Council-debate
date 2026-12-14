@@ -35,7 +35,13 @@ function startMockProvider() {
             required_capabilities: ['planning'],
             risk_level: 'medium',
             output_format: 'answer',
-            language: 'English'
+            language: 'English',
+            subtasks: [{
+              description: 'Define the local planner contract.',
+              dependencies: [],
+              assigned_roles: ['strategist'],
+              acceptance_criteria: ['Contract is explicit']
+            }]
           });
         } else if (system.includes('solution explorer')) {
           content = JSON.stringify({
@@ -49,6 +55,30 @@ function startMockProvider() {
             tests_needed: ['Run a smoke test'],
             novelty: 'Not independently researched.'
           });
+        } else if (system.includes('research analyst')) {
+          content = JSON.stringify({
+            sources: [{
+              url: 'https://example.com/research',
+              title: 'Mock research source',
+              publisher: 'Mock',
+              published_at: '2026-01-01',
+              excerpt: 'A bounded workflow is suitable.',
+              source_type: 'retrieved',
+              quality_notes: 'Mock source for verification.'
+            }],
+            claims: [{
+              claim: 'A bounded workflow can be verified.',
+              status: 'supported',
+              rationale: 'Mock source supports this claim.'
+            }],
+            gaps: []
+          });
+        } else if (system.includes('bounded experiment planner')) {
+          content = JSON.stringify({
+            hypothesis: 'Two plus two equals four.',
+            expression: '2+2',
+            expected_result: '4'
+          });
         } else if (system.includes('skeptical challenger')) {
           content = JSON.stringify({
             flaws: [],
@@ -61,6 +91,25 @@ function startMockProvider() {
             scores: [],
             winner_id: null,
             minority_notes: []
+          });
+        } else if (system.includes('targeted improvement agent')) {
+          content = JSON.stringify({
+            changes: [{
+              candidate_id: '',
+              change: 'Make verification evidence explicit.',
+              criterion_improved: 'traceability',
+              before: 'implicit',
+              after: 'explicit'
+            }],
+            regression_risk: []
+          });
+        } else if (system.includes('final quality gate')) {
+          content = JSON.stringify({
+            status: 'passed',
+            constraints_checked: ['Use local-first architecture'],
+            success_criteria_checked: ['A test passes'],
+            missing: [],
+            uncertainty: []
           });
         } else if (system.includes('agent build specification')) {
           content = user.includes('Output language: French')

@@ -17,9 +17,14 @@ const DATA_DIR = path.resolve(ROOT, process.env.COUNCIL_DATA_DIR || 'data');
 const SECRET_FILE = path.join(DATA_DIR, 'providers.local.json');
 
 const db = openDatabase(DATA_DIR);
+db.prepare("UPDATE jobs SET status='interrupted', finished_at=? WHERE status IN ('planning','running','cancelling')")
+  .run(new Date().toISOString());
+db.prepare("UPDATE sessions SET status='interrupted', updated_at=? WHERE status IN ('queued','planning','running','cancelling')")
+  .run(new Date().toISOString());
 const providerManager = new ProviderManager({ db, secretFile: SECRET_FILE });
 const localAccess = createLocalAccess(HOST, PORT);
 const abortControllers = new Map();
+const pauseStates = new Map();
 const app = fastify({
   logger: false,
   bodyLimit: 1024 * 1024,
@@ -192,7 +197,16 @@ app.post('/api/jobs', async (request, reply) => {
   const now = new Date().toISOString();
   const sessionId = crypto.randomUUID();
   const jobId = crypto.randomUUID();
-  const settings = { depth, mode: body.mode || 'answer', language: body.language || '', autonomy: body.autonomy || 'guided' };
+  const settings = {
+    depth,
+    maxIterations: body.maxIterations || 3,
+    maxIterations: body.maxIterations || 3,
+    mode: body.mode || 'answer',
+    language: body.language || '',
+    autonomy: body.autonomy || 'guided',
+    maxIterations: body.maxIterations || 3,
+    maxRuntimeMs: body.maxRuntimeMs || 180000
+  };
   db.prepare(`
     INSERT INTO sessions(id, title, created_at, updated_at, status, task_blueprint_json, final_output, settings_json)
     VALUES (?, ?, ?, ?, 'queued', NULL, NULL, ?)
@@ -200,11 +214,20 @@ app.post('/api/jobs', async (request, reply) => {
   db.prepare(`
     INSERT INTO jobs(id, session_id, status, created_at, budget_limit, usage_summary_json, error_summary)
     VALUES (?, ?, 'queued', ?, ?, '{}', NULL)
-  `).run(jobId, sessionId, now, JSON.stringify({ maxRuntimeMs: body.maxRuntimeMs || 180000 }));
+  `  ).run(jobId, sessionId, now, JSON.stringify({
+    maxRuntimeMs: body.maxRuntimeMs || 180000,
+    maxIterations: body.maxIterations || 3
+  }));
   saveEvent(jobId, 'job.created', { status: 'queued', providerIds });
 
   const controller = new AbortController();
   abortControllers.set(jobId, controller);
+  const pauseState = {
+    requested: false,
+    resolve: null,
+    wait: null
+  };
+  pauseStates.set(jobId, pauseState);
   Promise.resolve(runIntelligenceLoop({
     db,
     providerManager,
@@ -215,7 +238,8 @@ app.post('/api/jobs', async (request, reply) => {
     mode: body.mode || 'answer',
     language: body.language || '',
     maxRuntimeMs: body.maxRuntimeMs || 180000,
-    abortSignal: controller.signal
+    abortSignal: controller.signal,
+    pauseState
   })).catch(error => {
     const cancelled = error.code === 'CANCELLED';
     const status = cancelled ? 'cancelled' : 'failed';
@@ -230,7 +254,10 @@ app.post('/api/jobs', async (request, reply) => {
       code: error.code || 'FAILED',
       message: error.message
     });
-  }).finally(() => abortControllers.delete(jobId));
+  }).finally(() => {
+    abortControllers.delete(jobId);
+    pauseStates.delete(jobId);
+  });
 
   return reply.code(202).send({ id: jobId, sessionId, status: 'queued' });
 });
@@ -266,6 +293,22 @@ app.get('/api/jobs/:id/candidates', async (request) => ({
   }))
 }));
 
+app.get('/api/jobs/:id/subtasks', async (request) => ({
+  subtasks: db.prepare('SELECT * FROM subtasks WHERE job_id=? ORDER BY created_at').all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/relationships', async (request) => ({
+  relationships: db.prepare('SELECT * FROM candidate_relationships WHERE job_id=? ORDER BY created_at').all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/requirement-coverage', async (request) => ({
+  coverage: db.prepare('SELECT * FROM requirement_coverage WHERE job_id=? ORDER BY requirement_id').all(request.params.id)
+}));
+
+app.get('/api/jobs/:id/benchmark-runs', async (request) => ({
+  benchmarkRuns: db.prepare('SELECT * FROM benchmark_runs WHERE job_id=? ORDER BY created_at').all(request.params.id)
+}));
+
 for (const [route, table] of [
   ['sources', 'sources'],
   ['claims', 'claims'],
@@ -291,12 +334,27 @@ app.post('/api/jobs/:id/cancel', async (request, reply) => {
   return { status: 'cancelling' };
 });
 
+app.post('/api/approvals/:id/decision', async (request, reply) => {
+  const approval = db.prepare('SELECT id, status FROM approvals WHERE id=?').get(request.params.id);
+  if (!approval) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Approval not found.' } });
+  if (approval.status !== 'pending') {
+    return reply.code(409).send({ error: { code: 'APPROVAL_ALREADY_DECIDED', message: 'Approval was already decided.' } });
+  }
+  const status = request.body?.decision === 'approved' ? 'approved' : request.body?.decision === 'rejected' ? 'rejected' : null;
+  if (!status) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Decision must be approved or rejected.' } });
+  db.prepare("UPDATE approvals SET status=?, decided_at=? WHERE id=?")
+    .run(status, new Date().toISOString(), request.params.id);
+  return { id: request.params.id, status };
+});
+
 app.post('/api/jobs/:id/pause', async (request, reply) => {
   const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
   if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-  if (job.status !== 'queued') {
-    return reply.code(409).send({ error: { code: 'PAUSE_UNAVAILABLE', message: 'Pause is only available before a job starts.' } });
+  if (!['queued', 'planning', 'running'].includes(job.status)) {
+    return reply.code(409).send({ error: { code: 'PAUSE_UNAVAILABLE', message: 'Pause is unavailable for this job state.' } });
   }
+  const pauseState = pauseStates.get(request.params.id);
+  if (pauseState) pauseState.requested = true;
   db.prepare("UPDATE jobs SET status='paused' WHERE id=?").run(request.params.id);
   return { status: 'paused' };
 });
@@ -305,10 +363,15 @@ app.post('/api/jobs/:id/resume', async (request, reply) => {
   const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
   if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
   if (job.status !== 'paused') {
-    return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Only a paused queued job can be resumed.' } });
+    return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Only a paused job can be resumed.' } });
   }
-  db.prepare("UPDATE jobs SET status='queued' WHERE id=?").run(request.params.id);
-  return { status: 'queued' };
+  const pauseState = pauseStates.get(request.params.id);
+  if (pauseState) {
+    pauseState.requested = false;
+    pauseState.resolve?.();
+  }
+  db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(request.params.id);
+  return { status: 'running' };
 });
 
 app.get('/api/jobs/:id/events', async (request, reply) => {
@@ -341,9 +404,18 @@ app.get('/api/jobs/:id/events', async (request, reply) => {
   return reply;
 });
 
-app.get('/api/sessions', async () => ({
-  sessions: db.prepare('SELECT id, title, created_at, updated_at, status FROM sessions ORDER BY updated_at DESC').all()
-}));
+app.get('/api/sessions', async (request) => {
+  const query = String(request.query.query || '').trim();
+  const sessions = query
+    ? db.prepare(`
+        SELECT id, title, created_at, updated_at, status
+        FROM sessions
+        WHERE title LIKE ? OR task_blueprint_json LIKE ?
+        ORDER BY updated_at DESC
+      `).all(`%${query}%`, `%${query}%`)
+    : db.prepare('SELECT id, title, created_at, updated_at, status FROM sessions ORDER BY updated_at DESC').all();
+  return { sessions };
+});
 
 app.get('/api/sessions/:id', async (request, reply) => {
   const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);

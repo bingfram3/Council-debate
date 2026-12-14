@@ -41,6 +41,7 @@ npm audit --omit=dev
 - `shared/schemas/`: versioned JSON schemas
 - `tests/`: database, security, validation, and provider adapter tests
 - `tests/ui/`: Playwright browser interaction and API verification tests
+- `tests/benchmarks/`: repeatable benchmark definitions and reproducibility checks
 - `legacy/council.html`: preserved original prototype
 
 ## Current limitations
@@ -48,5 +49,5 @@ npm audit --omit=dev
 - The full specification includes broader research, sandboxed code execution, approval workflows, and benchmark infrastructure; this release implements the core local backend, provider gateway, SQLite persistence, mission-loop orchestration, and dashboard.
 - Provider search is not yet exposed as a separate research adapter.
 - Code execution is intentionally disabled until a real operating-system sandbox is verified.
-- Resume is only supported for a paused queued job; interrupted running jobs are identified as failed/interrupted and require a safe manual restart.
+- Pause/resume waits at safe stage boundaries; interrupted running jobs are marked interrupted and require a safe manual restart.
 - Provider adapters are tested with mocked responses; live provider authentication requires a real configured credential.

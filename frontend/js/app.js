@@ -141,6 +141,33 @@
     providerRows();
   });
 
+  $('import-legacy').addEventListener('click', () => $('legacy-file').click());
+  $('legacy-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const rows = Array.isArray(parsed) ? parsed : parsed.providers;
+      if (!Array.isArray(rows)) throw new Error('Legacy provider JSON must contain a provider array.');
+      const providersToImport = rows.map(row => ({
+        providerType: row.p?.toLowerCase() === 'openrouter' ? 'openrouter'
+          : row.p?.toLowerCase() === 'anthropic' ? 'anthropic'
+          : row.p?.toLowerCase() === 'gemini' ? 'gemini'
+          : row.p?.toLowerCase() === 'custom' ? 'custom'
+          : 'openai',
+        displayName: row.p || 'Legacy provider',
+        modelId: row.model,
+        baseUrl: row.base,
+        key: row.key
+      })).filter(row => row.modelId && row.key);
+      const result = await CouncilApi.importLegacy(providersToImport);
+      await loadProviders();
+      $('job-message').textContent = `Imported ${result.imported.length} legacy provider(s).`;
+    } catch (error) {
+      $('job-message').textContent = error.message;
+    }
+  });
+
   $('forget-all').addEventListener('click', async () => {
     await CouncilApi.forgetAll();
     await loadProviders();
@@ -169,6 +196,8 @@
     eventSource.addEventListener('job.cancelled', () => {
       setActivity('Job cancelled.');
       $('stop').disabled = true;
+      $('pause').disabled = true;
+      $('resume').disabled = true;
     });
   }
 
@@ -177,6 +206,12 @@
     currentJob = data.job;
     currentSession = data.session;
     const candidateData = await CouncilApi.candidates(jobId);
+    const sourceData = await CouncilApi.sources(jobId);
+    const claimData = await CouncilApi.claims(jobId);
+    const stageData = await CouncilApi.stages(jobId);
+    const subtaskData = await CouncilApi.subtasks(jobId);
+    const relationshipData = await CouncilApi.relationships(jobId);
+    const coverageData = await CouncilApi.requirementCoverage(jobId);
     $('candidates').classList.remove('empty');
     $('candidates').innerHTML = candidateData.candidates.map(candidate => `
       <article class="card">
@@ -187,13 +222,45 @@
         <p><strong>Risks:</strong> ${escapeHtml(candidate.risks.join('; '))}</p>
       </article>
     `).join('');
+    $('stage-summary').innerHTML = stageData.stages.map(stage =>
+      `<span class="stage">${escapeHtml(stage.stage_type)} · ${escapeHtml(stage.status)}</span>`
+    ).join('');
+    $('subtasks').innerHTML = subtaskData.subtasks.length
+      ? subtaskData.subtasks.map(subtask =>
+          `<div class="subtask"><strong>${escapeHtml(subtask.description)}</strong><br>${escapeHtml(subtask.status)}</div>`
+        ).join('')
+      : '';
+    $('candidates').insertAdjacentHTML('beforeend',
+      relationshipData.relationships.length
+        ? `<p class="empty">${relationshipData.relationships.length} candidate relationship(s) recorded.</p>`
+        : ''
+    );
+    $('subtasks').insertAdjacentHTML('beforeend',
+      coverageData.coverage.length
+        ? `<p class="empty">${coverageData.coverage.length} requirement(s) tracked.</p>`
+        : ''
+    );
+    $('research').classList.remove('empty');
+    $('research').innerHTML = [
+      ...sourceData.sources.map(source =>
+        `<p><strong>Source:</strong> <a href="${escapeHtml(source.url)}" target="_blank" rel="noopener">${escapeHtml(source.title || source.url)}</a></p>`
+      ),
+      ...claimData.claims.map(claim =>
+        `<p><strong>${escapeHtml(claim.verification_status)}:</strong> ${escapeHtml(claim.claim_text)}</p>`
+      )
+    ].join('') || 'No research records were produced.';
     $('answer').classList.remove('empty');
     $('answer').innerHTML = renderMarkdown(data.session.finalOutput || 'No final answer was produced.');
     $('copy-answer').disabled = false;
     $('copy-handoff').disabled = false;
     $('download-markdown').disabled = false;
+    $('download-html').disabled = false;
+    $('download-text').disabled = false;
+    $('print-pdf').disabled = false;
     $('export').disabled = false;
     $('stop').disabled = true;
+    $('pause').disabled = true;
+    $('resume').disabled = true;
     setActivity(`Job ${data.job.status}.`);
     await loadSessions();
   }
@@ -212,11 +279,14 @@
         depth: Number($('depth').value),
         mode: $('mode').value,
         language: $('language').value,
+        maxIterations: Number($('iterations').value),
+        autonomy: $('autonomy').value,
         maxRuntimeMs: Number($('runtime').value) * 1000
       });
       currentJob = { id: result.id, status: result.status };
       currentSession = { id: result.sessionId };
       $('stop').disabled = false;
+      $('pause').disabled = false;
       $('job-message').textContent = 'Council job queued.';
       setActivity('Queued — waiting for the local scheduler.');
       connectEvents(result.id);
@@ -231,6 +301,22 @@
     await CouncilApi.cancel(currentJob.id);
     $('stop').disabled = true;
     setActivity('Cancellation requested.');
+  });
+
+  $('pause').addEventListener('click', async () => {
+    if (!currentJob) return;
+    await CouncilApi.pause(currentJob.id);
+    $('pause').disabled = true;
+    $('resume').disabled = false;
+    setActivity('Pause requested at the next safe stage boundary.');
+  });
+
+  $('resume').addEventListener('click', async () => {
+    if (!currentJob) return;
+    await CouncilApi.resume(currentJob.id);
+    $('pause').disabled = false;
+    $('resume').disabled = true;
+    setActivity('Job resumed.');
   });
 
   $('export').addEventListener('click', async () => {
@@ -271,18 +357,56 @@
     URL.revokeObjectURL(url);
   });
 
-  async function loadSessions() {
-    const data = await CouncilApi.sessions();
+  $('download-html').addEventListener('click', () => {
+    if (!currentSession) return;
+    const blob = new Blob([
+      `<!doctype html><meta charset="utf-8"><title>Council answer</title>${renderMarkdown(currentSession.finalOutput || '')}`
+    ], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'council-answer.html';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $('download-text').addEventListener('click', () => {
+    if (!currentSession) return;
+    const blob = new Blob([currentSession.finalOutput || ''], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'council-answer.txt';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $('print-pdf').addEventListener('click', () => window.print());
+
+  async function loadSessions(query = '') {
+    const data = await CouncilApi.sessions(query);
     $('sessions').classList.remove('empty');
     $('sessions').innerHTML = data.sessions.length ? data.sessions.map(session => `
       <div class="session">
         <span><strong>${escapeHtml(session.title)}</strong><br><small>${escapeHtml(session.status)} · ${escapeHtml(session.updated_at)}</small></span>
         <button type="button" data-session="${escapeHtml(session.id)}">Open</button>
+        <button type="button" class="danger" data-delete="${escapeHtml(session.id)}">Delete</button>
       </div>
     `).join('') : 'No sessions yet.';
   }
 
+  $('session-search').addEventListener('input', () => {
+    loadSessions($('session-search').value);
+  });
+
   $('sessions').addEventListener('click', async event => {
+    const deleteButton = event.target.closest('[data-delete]');
+    if (deleteButton) {
+      await CouncilApi.deleteSession(deleteButton.dataset.delete);
+      await loadSessions();
+      $('job-message').textContent = 'Session deleted.';
+      return;
+    }
     const button = event.target.closest('[data-session]');
     if (!button) return;
     const data = await CouncilApi.session(button.dataset.session);
@@ -292,6 +416,9 @@
     $('copy-answer').disabled = false;
     $('copy-handoff').disabled = false;
     $('download-markdown').disabled = false;
+    $('download-html').disabled = false;
+    $('download-text').disabled = false;
+    $('print-pdf').disabled = false;
     $('export').disabled = false;
   });
 

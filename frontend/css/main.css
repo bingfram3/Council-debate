@@ -90,6 +90,9 @@ fieldset { border: 1px solid var(--line); border-radius: 10px; margin: 14px 0; }
 .status { padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
 .phase { padding: 10px; background: var(--accent-soft); color: var(--accent); border-radius: 8px; }
 .activity, .cards, .answer, #sessions { margin-top: 12px; }
+.stage-summary, .subtasks { margin-top: 12px; }
+.stage-summary .stage { display: inline-block; margin: 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; }
+.subtask { padding: 8px; border-left: 3px solid var(--accent); margin: 8px 0; }
 .empty { color: var(--muted); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
 .card { border: 1px solid var(--line); border-radius: 10px; padding: 14px; }

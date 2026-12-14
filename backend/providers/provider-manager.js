@@ -123,7 +123,17 @@ class ProviderManager {
     if (!profile.key) throw Object.assign(new Error('Provider key is missing.'), { code: 'NOT_CONFIGURED' });
     const adapter = ADAPTERS[profile.providerType];
     if (!adapter) throw Object.assign(new Error('Provider adapter is unavailable.'), { code: 'UNSUPPORTED_PROVIDER' });
-    return adapter(profile, profile.key, request);
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await adapter(profile, profile.key, request);
+      } catch (error) {
+        lastError = error;
+        if (!error.retryable || attempt === 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+      }
+    }
+    throw lastError;
   }
 
   async test(id) {

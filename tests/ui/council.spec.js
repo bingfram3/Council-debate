@@ -21,6 +21,9 @@ test.describe.serial('Council UI and API', () => {
     await expect(page.locator('#copy-answer')).toBeDisabled();
     await expect(page.locator('#copy-handoff')).toBeDisabled();
     await expect(page.locator('#download-markdown')).toBeDisabled();
+    await expect(page.locator('#download-html')).toBeDisabled();
+    await expect(page.locator('#download-text')).toBeDisabled();
+    await expect(page.locator('#print-pdf')).toBeDisabled();
     await expect(page.locator('#export')).toBeDisabled();
 
     for (let index = 0; index < 3; index++) {
@@ -73,6 +76,16 @@ test.describe.serial('Council UI and API', () => {
     await expect(page.locator('#job-message')).toContainText('All configured provider keys were removed');
     await expect(page.locator('.provider-row').first().locator('.test')).toBeDisabled();
 
+    await page.locator('#legacy-file').setInputFiles({
+      name: 'legacy.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify([{ p: 'OpenAI', model: 'legacy-model', base: 'http://127.0.0.1:12345/v1', key: 'legacy-secret-key-123456' }]))
+    });
+    await expect(page.locator('#job-message')).toContainText('Imported 1 legacy provider');
+    await expect(page.locator('.provider-row')).toHaveCount(4);
+    await page.locator('.provider-row').nth(3).locator('.remove-provider').click();
+    await expect(page.locator('.provider-row')).toHaveCount(3);
+
     await page.locator('#add-provider').click();
     const fourth = page.locator('.provider-row').nth(3);
     await fourth.locator('.provider-type').selectOption('custom');
@@ -105,6 +118,10 @@ test.describe.serial('Council UI and API', () => {
     mock.setDelay(2000);
     await page.locator('#start').click();
     await expect(page.locator('#stop')).toBeEnabled();
+    await page.locator('#pause').click();
+    await expect(page.locator('#resume')).toBeEnabled();
+    await page.locator('#resume').click();
+    await expect(page.locator('#pause')).toBeEnabled();
     await page.locator('#stop').click();
     await expect(page.locator('#activity')).toContainText('Cancellation requested');
 
@@ -114,7 +131,39 @@ test.describe.serial('Council UI and API', () => {
     await expect(page.locator('#copy-answer')).toBeEnabled();
     await expect(page.locator('#copy-handoff')).toBeEnabled();
     await expect(page.locator('#download-markdown')).toBeEnabled();
+    await expect(page.locator('#download-html')).toBeEnabled();
+    await expect(page.locator('#download-text')).toBeEnabled();
+    await expect(page.locator('#print-pdf')).toBeEnabled();
     await expect(page.locator('#export')).toBeEnabled();
+    await expect(page.locator('#stage-summary')).toContainText('frame');
+    await expect(page.locator('#stage-summary')).toContainText('research');
+    await expect(page.locator('#stage-summary')).toContainText('experiment');
+    await expect(page.locator('#research')).toContainText('Mock research source');
+    await expect(page.locator('#research')).toContainText('A bounded workflow can be verified');
+    const records = await page.evaluate(async () => {
+      const sessionResponse = await fetch('/api/sessions');
+      const sessions = await sessionResponse.json();
+      const sessionId = sessions.sessions.find(session => session.status === 'completed').id;
+      const session = await (await fetch(`/api/sessions/${sessionId}`)).json();
+      const jobId = session.session.jobs[0].id;
+      const job = await (await fetch(`/api/jobs/${jobId}`)).json();
+      const sources = await (await fetch(`/api/jobs/${jobId}/sources`)).json();
+      const claims = await (await fetch(`/api/jobs/${jobId}/claims`)).json();
+      const experiments = await (await fetch(`/api/jobs/${jobId}/experiments`)).json();
+      const subtasks = await (await fetch(`/api/jobs/${jobId}/subtasks`)).json();
+      const relationships = await (await fetch(`/api/jobs/${jobId}/relationships`)).json();
+      const coverage = await (await fetch(`/api/jobs/${jobId}/requirement-coverage`)).json();
+      const stages = await (await fetch(`/api/jobs/${jobId}/stages`)).json();
+      return { sources, claims, experiments, subtasks, relationships, coverage, stages, sessions, job };
+    });
+    expect(records.sources.sources).toHaveLength(1);
+    expect(records.claims.claims).toHaveLength(1);
+    expect(records.experiments.experiments).toHaveLength(1);
+    expect(records.experiments.experiments[0].actual_result).toBe('4');
+    expect(records.subtasks.subtasks).toHaveLength(1);
+    expect(records.relationships.relationships.length).toBeGreaterThan(0);
+    expect(records.coverage.coverage.length).toBeGreaterThan(0);
+    await expect(page.locator('#subtasks')).toContainText('Define the local planner contract');
 
     await page.locator('#copy-answer').click();
     await expect(page.locator('#job-message')).toContainText('Answer copied');
@@ -129,15 +178,34 @@ test.describe.serial('Council UI and API', () => {
     await page.locator('#export').click();
     expect((await exportDownload).suggestedFilename()).toMatch(/^council-session-.+\.json$/);
 
+    const htmlDownload = page.waitForEvent('download');
+    await page.locator('#download-html').click();
+    expect((await htmlDownload).suggestedFilename()).toBe('council-answer.html');
+    const textDownload = page.waitForEvent('download');
+    await page.locator('#download-text').click();
+    expect((await textDownload).suggestedFilename()).toBe('council-answer.txt');
+
     await expect(page.locator('#sessions')).toContainText('Plan a reliable local-first application');
+    await page.locator('#session-search').fill('reliable local-first');
+    await expect(page.locator('#sessions')).toContainText('Plan a reliable local-first application');
+    await page.locator('#session-search').fill('not-a-real-session');
+    await expect(page.locator('#sessions')).toContainText('No sessions yet');
+    await page.locator('#session-search').fill('');
     await page.locator('#sessions button').first().click();
     await expect(page.locator('#answer')).toContainText('A bounded local-first workflow');
 
+    const sessionCount = await page.locator('#sessions [data-delete]').count();
+    await page.locator('#sessions [data-delete]').first().click();
+    await expect(page.locator('#sessions [data-delete]')).toHaveCount(sessionCount - 1);
+
     await page.locator('#task').fill('Créer une application locale fiable.');
     await page.locator('#mode').selectOption('spec');
+    await page.locator('#depth').selectOption('3');
     await page.locator('#language').fill('French');
     await page.locator('#start').click();
     await expect(page.locator('#answer')).toContainText('Spécification de construction', { timeout: 30000 });
+    await expect(page.locator('#stage-summary')).toContainText('improve');
+    await expect(page.locator('#stage-summary')).toContainText('final-gate');
   });
 
   test('enforces provider and job API validation', async ({ page }) => {
@@ -231,10 +299,12 @@ test.describe.serial('Council UI and API', () => {
     const archiveRoundTrip = await page.evaluate(async ({ token }) => {
       const sessionsResponse = await fetch('/api/sessions');
       const sessions = await sessionsResponse.json();
-      const sessionId = sessions.sessions[0].id;
+      console.log(JSON.stringify(sessions.sessions));
+      const sessionId = sessions.sessions.find(session => session.status === 'failed')?.id || sessions.sessions[0].id;
       const sessionResponse = await fetch(`/api/sessions/${sessionId}`);
       const session = await sessionResponse.json();
       const jobId = session.session.jobs[0].id;
+      const job = await (await fetch(`/api/jobs/${jobId}`)).json();
       const stageResponse = await fetch(`/api/jobs/${jobId}/stages`);
       const candidateResponse = await fetch(`/api/jobs/${jobId}/candidates`);
       const sourceResponse = await fetch(`/api/jobs/${jobId}/sources`);

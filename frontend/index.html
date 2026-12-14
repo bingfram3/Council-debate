@@ -28,6 +28,8 @@
       </div>
       <div id="providers" class="provider-list"></div>
       <button id="add-provider" type="button">+ Add provider</button>
+      <button id="import-legacy" type="button">Import legacy provider JSON</button>
+      <input id="legacy-file" type="file" accept="application/json,.json" hidden>
       <p class="warning">The local key file is deliberately plaintext and not encrypted. Other software with access to this operating-system account may read it.</p>
     </section>
 
@@ -59,6 +61,18 @@
           <label for="runtime">Maximum runtime (seconds)</label>
           <input id="runtime" type="number" min="30" max="600" value="180">
         </div>
+        <div>
+          <label for="iterations">Maximum improvement cycles</label>
+          <input id="iterations" type="number" min="1" max="10" value="3">
+        </div>
+        <div>
+          <label for="autonomy">Autonomy mode</label>
+          <select id="autonomy">
+            <option value="automatic">Automatic (scoped)</option>
+            <option value="guided" selected>Guided</option>
+            <option value="manual">Manual</option>
+          </select>
+        </div>
       </div>
       <fieldset>
         <legend>Provider routing</legend>
@@ -66,6 +80,8 @@
       </fieldset>
       <div class="actions">
         <button id="start" class="primary" type="button">Run Council</button>
+        <button id="pause" type="button" disabled>Pause</button>
+        <button id="resume" type="button" disabled>Resume</button>
         <button id="stop" type="button" disabled>Stop</button>
       </div>
       <p id="job-message" role="status" aria-live="polite"></p>
@@ -75,11 +91,18 @@
       <h2 id="activity-heading">Live activity</h2>
       <div class="phase" id="phase">THINK → EXPLORE → INVENT → CHALLENGE → IMPROVE → VERIFY → DELIVER</div>
       <div id="activity" class="activity empty">No active job.</div>
+      <div id="stage-summary" class="stage-summary"></div>
     </section>
 
     <section class="panel" aria-labelledby="candidate-heading">
       <h2 id="candidate-heading">Solution-space map</h2>
       <div id="candidates" class="cards empty">Candidates appear here after exploration.</div>
+      <div id="subtasks" class="subtasks"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="research-heading">
+      <h2 id="research-heading">Research and claims</h2>
+      <div id="research" class="empty">Research records appear here.</div>
     </section>
 
     <section class="panel" aria-labelledby="answer-heading">
@@ -89,6 +112,9 @@
           <button id="copy-answer" type="button" disabled>Copy answer</button>
           <button id="copy-handoff" type="button" disabled>Copy handoff JSON</button>
           <button id="download-markdown" type="button" disabled>Download .md</button>
+          <button id="download-html" type="button" disabled>Download .html</button>
+          <button id="download-text" type="button" disabled>Download .txt</button>
+          <button id="print-pdf" type="button" disabled>Print / PDF</button>
           <button id="export" type="button" disabled>Export session</button>
         </div>
       </div>
@@ -97,6 +123,8 @@
 
     <section class="panel" aria-labelledby="history-heading">
       <h2 id="history-heading">Session history</h2>
+      <label for="session-search">Search sessions</label>
+      <input id="session-search" placeholder="Search title or task">
       <div id="sessions" class="empty">No sessions yet.</div>
     </section>
   </main>
