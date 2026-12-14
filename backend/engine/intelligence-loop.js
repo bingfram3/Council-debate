@@ -34,6 +34,15 @@ const {
   normalizeSearchResponse,
   analyzeSourceEvidence
 } = require('../research/search-adapters');
+const {
+  runImprovementLoop
+} = require('../intelligence/improvement-engine');
+const {
+  runExperimentLoop
+} = require('../intelligence/experiment-engine');
+const {
+  runQualityGate
+} = require('../intelligence/quality-gate');
 
 const LENSES = [
   ['practical', 'Practical best-practice baseline'],
@@ -1214,44 +1223,33 @@ Do not invent URLs or claim provider memory is retrieved evidence.`,
     recordFailure(db, jobId, researchStage, 'research', error);
   }
 
-  const experimentStage = executionPlan.stages.experiment.required
-    ? createStage(db, jobId, 'experiment', 'experimenter', providers[0])
-    : null;
   let experiment = resume ? completedStageOutput(db, jobId, 'experiment') : null;
-  if (!experiment && experimentStage) try {
-    await ensureActive();
-    const response = await callProvider(providerManager, providers[0], {
-      system: 'You are a bounded experiment planner. Return one JSON object only.',
-      user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
-Return {"hypothesis":"","expression":"","expected_result":""}.
-Use a numeric arithmetic expression for an important test if one exists; otherwise return an empty expression.`,
-      temperature: 0,
-      timeoutMs: 30000
-    }, db, jobId, experimentStage);
-    const proposed = parseJson(response.text);
-    if (proposed?.expression) {
-      const actual = calculate(proposed.expression);
-      experiment = {
-        hypothesis: proposed.hypothesis,
-        method: 'bounded arithmetic calculator',
-        expected_result: proposed.expected_result,
-        actual_result: String(actual),
-        status: 'passed'
-      };
-      db.prepare(`
-        INSERT INTO experiments(id, job_id, candidate_id, hypothesis, method, inputs_json, expected_result, actual_result, status, logs_ref, created_at, finished_at)
-        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'passed', NULL, ?, ?)
-      `).run(
-        crypto.randomUUID(), jobId, experiment.hypothesis, experiment.method,
-        JSON.stringify({ expression: proposed.expression }), experiment.expected_result,
-        experiment.actual_result, now(), now()
-      );
-    } else {
-      experiment = { status: 'blocked', reason: 'No safe testable calculation was proposed.' };
-    }
-    finishStage(db, experimentStage, 'succeeded', experiment);
-  } catch (error) {
-    finishStage(db, experimentStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+  if (executionPlan.stages.experiment.required) {
+    const experimentResults = await runExperimentLoop({
+      db,
+      providerManager,
+      jobId,
+      providers,
+      blueprint,
+      candidates: getCandidates(db, jobId),
+      evaluation,
+      challenge,
+      research,
+      factCheck,
+      callProvider,
+      createStage,
+      finishStage,
+      parseJson,
+      ensureActive,
+      maxExperiments: maxIterations * 2
+    });
+    experiment = {
+      experiments: experimentResults,
+      passed: experimentResults.filter(r => r.status === 'passed').length,
+      failed: experimentResults.filter(r => r.status === 'failed').length,
+      errors: experimentResults.filter(r => r.status === 'error').length,
+      planned: experimentResults.filter(r => r.status === 'planned').length
+    };
   }
 
   const challengeProvider = providerForRole(rolePlan, 'challenger', providers[0]);
@@ -1576,23 +1574,34 @@ Return {"rubric":${JSON.stringify(rubric)},"scores":[{"candidate_id":"","scores"
 
   let improvement = resume ? completedStageOutput(db, jobId, 'improve') : null;
   if (executionPlan.stages.improve.required) {
-    const improvementStage = createStage(db, jobId, 'improve', 'improvement-agent', providers[0]);
-    if (!improvement) try {
-      await ensureActive();
-      const response = await callProvider(providerManager, providers[0], {
-        system: 'You are a targeted improvement agent. Return one JSON object only.',
-        user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
-CANDIDATES:\n${JSON.stringify(candidates)}
-EVALUATION:\n${JSON.stringify(evaluation)}
-Return {"changes":[{"candidate_id":"","change":"","criterion_improved":"","before":"","after":""}],"regression_risk":[]}`,
-        temperature: 0.2,
-        timeoutMs: 45000
-      }, db, jobId, improvementStage);
-      improvement = parseJson(response.text) || { changes: [], regression_risk: ['Improvement output was malformed.'] };
-      finishStage(db, improvementStage, 'succeeded', improvement);
-    } catch (error) {
-      finishStage(db, improvementStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
-    }
+    const improvementResult = await runImprovementLoop({
+      db,
+      providerManager,
+      jobId,
+      providers,
+      blueprint,
+      candidates: getCandidates(db, jobId),
+      evaluation,
+      maxIterations,
+      callProvider,
+      createStage,
+      finishStage,
+      parseJson,
+      ensureActive
+    });
+    improvement = {
+      changes: improvementResult.improvements.map(imp => ({
+        candidate_id: imp.newCandidateId || imp.candidate_id,
+        change: imp.change,
+        criterion_improved: imp.criterion_improved,
+        before: imp.beforeScore,
+        after: imp.afterScore
+      })),
+      regression_risk: improvementResult.improvements.flatMap(imp => imp.regression_risk || []),
+      plateau_detected: improvementResult.plateauDetected,
+      iterations: improvementResult.improvements.length
+    };
+    candidates = improvementResult.finalCandidates;
   }
 
   const synthesisProvider = providerForRole(rolePlan, 'synthesizer', providers[0]);
@@ -1663,22 +1672,29 @@ Explain any unverified claims.`,
     throw error;
   }
 
-  const gateStage = createStage(db, jobId, 'final-gate', 'quality-gate', providers[0]);
   let gate = resume ? completedStageOutput(db, jobId, 'final-gate') : null;
-  if (!gate) try {
-    await ensureActive();
-    const response = await callProvider(providerManager, providers[0], {
-      system: 'You are the final quality gate. Return one JSON object only.',
-      user: `BLUEPRINT:\n${JSON.stringify(blueprint)}
-FINAL ANSWER:\n${finalOutput}
-Return {"status":"passed|failed|blocked","constraints_checked":[],"success_criteria_checked":[],"missing":[],"uncertainty":[]}`,
-      temperature: 0,
-      timeoutMs: 30000
-    }, db, jobId, gateStage);
-    gate = parseJson(response.text) || gate;
-    finishStage(db, gateStage, 'succeeded', gate);
-  } catch (error) {
-    finishStage(db, gateStage, 'failed', null, { code: error.code || 'STAGE_FAILED', message: error.message });
+  if (!gate) {
+    const qualityGateReport = await runQualityGate({
+      db,
+      providerManager,
+      jobId,
+      providers,
+      blueprint,
+      candidates: getCandidates(db, jobId),
+      evaluation,
+      experiment,
+      challenge,
+      debate,
+      improvement,
+      research,
+      factCheck,
+      callProvider,
+      createStage,
+      finishStage,
+      parseJson,
+      ensureActive
+    });
+    gate = qualityGateReport;
   }
 
   db.prepare(`

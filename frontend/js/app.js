@@ -470,17 +470,20 @@
     URL.revokeObjectURL(url);
   });
 
-  $('download-html').addEventListener('click', () => {
+  $('download-html').addEventListener('click', async () => {
     if (!currentSession) return;
-    const blob = new Blob([
-      `<!doctype html><meta charset="utf-8"><title>Council answer</title>${renderMarkdown(currentSession.finalOutput || '')}`
-    ], { type: 'text/html' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'council-answer.html';
-    anchor.click();
-    URL.revokeObjectURL(url);
+    try {
+      const html = await CouncilApi.exportHtml(currentSession.id);
+      const blob = new Blob([html], { type: 'text/html' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'council-answer.html';
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      $('job-message').textContent = error.message;
+    }
   });
 
   $('download-text').addEventListener('click', () => {
@@ -507,6 +510,34 @@
     URL.revokeObjectURL(url);
   });
 
+  $('export').addEventListener('click', async () => {
+    if (!currentSession) return;
+    const payload = await CouncilApi.exportSession(currentSession.id);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `council-session-${currentSession.id}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  });
+
+  $('export-markdown').addEventListener('click', async () => {
+    if (!currentSession) return;
+    try {
+      const markdown = await CouncilApi.exportMarkdown(currentSession.id);
+      const blob = new Blob([markdown], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `council-session-${currentSession.id}.md`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      $('job-message').textContent = error.message;
+    }
+  });
+
   async function loadSessions(query = '') {
     const data = await CouncilApi.sessions(query);
     $('sessions').classList.remove('empty');
@@ -514,7 +545,9 @@
       <div class="session">
         <span><strong>${escapeHtml(session.title)}</strong><br><small>${escapeHtml(session.status)} · ${escapeHtml(session.updated_at)}</small></span>
         <button type="button" data-session="${escapeHtml(session.id)}">Open</button>
+        <button type="button" data-rename="${escapeHtml(session.id)}">Rename</button>
         <button type="button" data-duplicate="${escapeHtml(session.id)}">Duplicate</button>
+        <button type="button" data-usage="${escapeHtml(session.id)}">Usage</button>
         <button type="button" class="danger" data-delete="${escapeHtml(session.id)}">Delete</button>
       </div>
     `).join('') : 'No sessions yet.';
@@ -525,6 +558,24 @@
   });
 
   $('sessions').addEventListener('click', async event => {
+    const renameButton = event.target.closest('[data-rename]');
+    if (renameButton) {
+      const id = renameButton.dataset.rename;
+      const newTitle = prompt('Enter new title:', '');
+      if (newTitle) {
+        await CouncilApi.renameSession(id, newTitle);
+        await loadSessions();
+        $('job-message').textContent = 'Session renamed.';
+      }
+      return;
+    }
+    const usageButton = event.target.closest('[data-usage]');
+    if (usageButton) {
+      const id = usageButton.dataset.usage;
+      const usage = await CouncilApi.sessionUsage(id);
+      alert(`Session Usage:\nTotal Tokens: ${usage.totalTokens}\nTotal Cost: $${usage.totalCost.toFixed(4)}\nBy Provider: ${JSON.stringify(usage.byProvider, null, 2)}`);
+      return;
+    }
     const duplicateButton = event.target.closest('[data-duplicate]');
     if (duplicateButton) {
       await CouncilApi.duplicateSession(duplicateButton.dataset.duplicate);
@@ -534,9 +585,11 @@
     }
     const deleteButton = event.target.closest('[data-delete]');
     if (deleteButton) {
-      await CouncilApi.deleteSession(deleteButton.dataset.delete);
-      await loadSessions();
-      $('job-message').textContent = 'Session deleted.';
+      if (confirm('Delete this session?')) {
+        await CouncilApi.deleteSession(deleteButton.dataset.delete);
+        await loadSessions();
+        $('job-message').textContent = 'Session deleted.';
+      }
       return;
     }
     const button = event.target.closest('[data-session]');
@@ -553,6 +606,88 @@
     $('print-pdf').disabled = false;
     $('download-pdf').disabled = false;
     $('export').disabled = false;
+    $('export-markdown').disabled = false;
+  });
+
+  async function loadPresets() {
+    try {
+      const data = await CouncilApi.getPresets();
+      const presetSelect = $('preset-select');
+      if (presetSelect) {
+        presetSelect.innerHTML = '<option value="">-- Select preset --</option>' + 
+          data.presets.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join('');
+      }
+    } catch (error) {
+      console.warn('Failed to load presets:', error);
+    }
+  }
+
+  $('save-preset').addEventListener('click', async () => {
+    const name = $('preset-name').value.trim();
+    if (!name) {
+      $('job-message').textContent = 'Enter a preset name.';
+      return;
+    }
+    const config = {
+      depth: Number($('depth').value),
+      mode: $('mode').value,
+      language: $('language').value,
+      maxIterations: Number($('iterations').value),
+      maxTokens: Number($('tokens').value),
+      maxProviderTokens: Number($('provider-tokens').value),
+      autonomy: $('autonomy').value,
+      maxRuntimeMs: Number($('runtime').value) * 1000
+    };
+    try {
+      await CouncilApi.savePreset(name, config);
+      $('preset-name').value = '';
+      await loadPresets();
+      $('job-message').textContent = `Preset "${name}" saved.`;
+    } catch (error) {
+      $('job-message').textContent = error.message;
+    }
+  });
+
+  $('load-preset').addEventListener('click', async () => {
+    const name = $('preset-select').value;
+    if (!name) {
+      $('job-message').textContent = 'Select a preset.';
+      return;
+    }
+    try {
+      const data = await CouncilApi.getPresets();
+      const preset = data.presets.find(p => p.name === name);
+      if (preset) {
+        $('depth').value = preset.config.depth || 2;
+        $('mode').value = preset.config.mode || 'answer';
+        $('language').value = preset.config.language || '';
+        $('iterations').value = preset.config.maxIterations || 3;
+        $('tokens').value = preset.config.maxTokens || 100000;
+        $('provider-tokens').value = preset.config.maxProviderTokens || 40000;
+        $('autonomy').value = preset.config.autonomy || 'guided';
+        $('runtime').value = (preset.config.maxRuntimeMs || 180000) / 1000;
+        $('job-message').textContent = `Preset "${name}" loaded.`;
+      }
+    } catch (error) {
+      $('job-message').textContent = error.message;
+    }
+  });
+
+  $('delete-preset').addEventListener('click', async () => {
+    const name = $('preset-select').value;
+    if (!name) {
+      $('job-message').textContent = 'Select a preset.';
+      return;
+    }
+    if (confirm(`Delete preset "${name}"?`)) {
+      try {
+        await CouncilApi.deletePreset(name);
+        await loadPresets();
+        $('job-message').textContent = `Preset "${name}" deleted.`;
+      } catch (error) {
+        $('job-message').textContent = error.message;
+      }
+    }
   });
 
   $('backup').addEventListener('click', async () => {

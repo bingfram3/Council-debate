@@ -100,6 +100,24 @@
         <button id="resume" type="button" disabled>Resume</button>
         <button id="stop" type="button" disabled>Stop</button>
       </div>
+      <fieldset>
+        <legend>Council Presets</legend>
+        <div class="grid" style="margin-top: 8px;">
+          <div>
+            <label for="preset-name">Save as preset</label>
+            <input id="preset-name" placeholder="my-preset">
+            <button id="save-preset" type="button">Save</button>
+          </div>
+          <div>
+            <label for="preset-select">Load preset</label>
+            <select id="preset-select"></select>
+            <div class="actions" style="margin-top: 4px;">
+              <button id="load-preset" type="button">Load</button>
+              <button id="delete-preset" type="button" class="danger">Delete</button>
+            </div>
+          </div>
+        </div>
+      </fieldset>
       <p id="job-message" role="status" aria-live="polite"></p>
     </section>
 
@@ -153,6 +171,7 @@
           <button id="print-pdf" type="button" disabled>Print / PDF</button>
           <button id="download-pdf" type="button" disabled>Download PDF</button>
           <button id="export" type="button" disabled>Export session</button>
+          <button id="export-markdown" type="button" disabled>Export .md</button>
         </div>
       </div>
       <article id="answer" class="answer empty">The synthesized answer will appear here.</article>

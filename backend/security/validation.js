@@ -7,6 +7,7 @@ const researchPlanSchema = require('../../shared/schemas/research-plan.schema.js
 const factCheckSchema = require('../../shared/schemas/fact-check.schema.json');
 const debateSchema = require('../../shared/schemas/debate.schema.json');
 const evaluationOutputSchema = require('../../shared/schemas/evaluation-output.schema.json');
+const buildSpecSchema = require('../../shared/schemas/build-spec.schema.json');
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 const validators = {
@@ -17,7 +18,8 @@ const validators = {
   researchPlan: ajv.compile(researchPlanSchema),
   factCheck: ajv.compile(factCheckSchema),
   debate: ajv.compile(debateSchema),
-  evaluationOutput: ajv.compile(evaluationOutputSchema)
+  evaluationOutput: ajv.compile(evaluationOutputSchema),
+  buildSpec: ajv.compile(buildSpecSchema)
 };
 
 function validate(name, value) {

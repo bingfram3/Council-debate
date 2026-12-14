@@ -59,12 +59,16 @@
       body: JSON.stringify({ jobId, url })
     }),
     duplicateSession: id => request(`/api/sessions/${encodeURIComponent(id)}/duplicate`, { method: 'POST' }),
+    renameSession: (id, title) => request(`/api/sessions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title })
+    }),
+    sessionUsage: id => request(`/api/sessions/${encodeURIComponent(id)}/usage`),
     backup: () => request('/api/backup', { method: 'POST' }),
     restore: file => request('/api/restore', {
       method: 'POST',
       body: JSON.stringify({ file })
     }),
-    stages: id => request(`/api/jobs/${encodeURIComponent(id)}/stages`),
     stages: id => request(`/api/jobs/${encodeURIComponent(id)}/stages`),
     candidates: id => request(`/api/jobs/${encodeURIComponent(id)}/candidates`),
     sources: id => request(`/api/jobs/${encodeURIComponent(id)}/sources`),
@@ -90,6 +94,14 @@
       method: 'POST',
       body: JSON.stringify({ sessionId: id })
     }),
+    exportHtml: id => request(`/api/export/html${id ? `?sessionId=${encodeURIComponent(id)}` : ''}`),
+    exportMarkdown: id => request(`/api/export/markdown${id ? `?sessionId=${encodeURIComponent(id)}` : ''}`),
+    getPresets: () => request('/api/presets'),
+    savePreset: (name, config) => request('/api/presets', {
+      method: 'POST',
+      body: JSON.stringify({ name, config })
+    }),
+    deletePreset: name => request(`/api/presets/${encodeURIComponent(name)}`, { method: 'DELETE' }),
     pdf: async id => {
       const response = await fetch(`/api/sessions/${encodeURIComponent(id)}/pdf`, {
         headers: { 'x-council-token': token }

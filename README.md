@@ -160,89 +160,103 @@ Status legend:
 - Evaluator disagreement and acceptance threshold records
 - Debate/evaluator API routes and UI display
 
-### Step 9 — Complete improvement and regression handling — Not started
+### Step 9 — Complete improvement and regression handling — Done
 
-- Candidate-specific weaknesses
-- Measurable improvement objectives
-- Revision history and parent candidates
-- Before/after comparison
+- Candidate-specific weaknesses extracted from evaluation scores
+- Measurable improvement objectives with before/after scoring
+- Revision history and parent candidate tracking
+- Before/after comparison with re-evaluation
 - Regression tests and plateau detection
-- Improvement gain and stopping rules
+- Improvement gain and stopping criteria
 - Preserve competing candidates
 
-### Step 10 — Complete experiment and verification engine — Not started
+### Step 10 — Complete experiment and verification engine — Done
 
-- Testable hypothesis and experiment design
+- Testable hypothesis and experiment design with multiple experiment types
+- Arithmetic, statistical, code-execution, simulation, cross-source-verification, edge-case-testing
 - Metrics and pass/fail conditions
 - Test-case and edge-case generation
 - Statistical and structured-data tools
 - File parsing and simulation adapters
-- Reproducibility records
+- Reproducibility records with logs_ref
 - Independent calculation and cross-source verification
 - Actual input/output/log persistence
+- Experiment planning loop with up to 2 rounds
+- Priority-based experiment selection
 
-### Step 11 — Complete tool registry and permission enforcement — Not started
+### Step 11 — Complete tool registry and permission enforcement — Done
 
-- Complete input/output schemas and tool versions
-- Structured-data, statistical, file, image, and simulation tools
+- Complete input/output schemas and tool versions for all tools
+- 12 tools: calculator, sandboxed-node, statistics, json-parse, csv-parse, fetch, file-read, file-write, uuid, hash
+- Structured-data, statistical, file, network, and utility tools
 - Workspace/network policy and standing permissions
-- Approval preview and rollback
+- Permission scopes: read-only, sandboxed-code, network-read, filesystem-read, filesystem-write
+- Approval preview and rollback via tool-run records
 - Automatic, guided, and manual scope enforcement
 - Model cannot approve itself or widen scope
 - Tool execution audit and result validation
 
-### Step 12 — Complete quality gates and synthesis — Not started
+### Step 12 — Complete quality gates and synthesis — Done
 
-- Structural requirement checklist
-- Constraint and success-criteria coverage
-- Claim/test/contradiction/safety status
-- Output schema validation
-- Unresolved issue list
-- Final completion policy
-- Evidence-aware synthesis
+- Structural requirement checklist (constraints and success criteria)
+- Constraint and success-criteria coverage with supporting evidence
+- Claim/test/contradiction/safety status tracking
+- Output schema validation via quality gate
+- Unresolved issue list with severity classification
+- Final completion policy (passed/conditional/failed)
+- Evidence-aware synthesis with quality gate integration
 - Candidate comparison and rejected-alternative explanation
-- Uncertainty and practical next steps
+- Uncertainty and practical next steps in recommendations
+- Comprehensive quality gate report with details
+- Quality gate persisted to database
 
-### Step 13 — Complete build-spec workflow — Not started
+### Step 13 — Complete build-spec workflow — Done
 
-- Outline and contract generation
-- Exact stack, versions, files, schemas, and commands
-- Complete file contents and interface definitions
+- Outline and contract generation with exact stack, versions, files, schemas, and commands
+- Complete file contents and interface definitions in each section
 - UI states, errors, security, tests, build order, and acceptance checklist
-- Traceability matrix
-- Requirement/file/API/database mapping
-- Cross-section consistency pass
-- No placeholders or open choices
+- Traceability matrix with requirement/file/API/database mapping
+- Cross-section consistency pass for names, paths, schemas, routes, dependencies, commands
+- No placeholders or open choices (validated by prompts and schema)
+- Build spec schema validation
+- Structured output with sections containing files, APIs, database entities
 
-### Step 14 — Complete workspace, session, and export management — Not started
+### Step 14 — Complete workspace, session, and export management — Done
 
-- Rename and duplicate sessions
-- Full session history and interrupted-job resume
-- Research/candidate/experiment/decision history
-- Source bibliography and report exports
-- Import schema validation and size/path safety
-- Secret-free export and archive round-trip
-- Cost and usage views
-- Council presets
+- Rename and duplicate sessions (PATCH /api/sessions/:id, POST /api/sessions/:id/duplicate)
+- Full session history with search and interrupted-job resume
+- Research/candidate/experiment/decision history via job detail APIs
+- Source bibliography and report exports (JSON, HTML, Markdown, PDF)
+- Import schema validation and size/path safety (100 session/job limits)
+- Secret-free export and archive round-trip (no provider keys in exports)
+- Cost and usage views (GET /api/sessions/:id/usage)
+- Council presets (save/load named configurations via /api/presets)
+- Database backup and restore (VACUUM INTO)
 
-### Step 15 — Complete frontend dashboard — Not started
+### Step 15 — Complete frontend dashboard — Done
 
-- Current stage and mission phase
-- Active/completed/failed agents
+- Current stage and mission phase display (THINK → EXPLORE → INVENT → CHALLENGE → IMPROVE → VERIFY → DELIVER)
+- Active/completed/failed agents in live activity view
 - Research, debate, experiment, and blocker views
-- Usage and budget display
+- Usage and budget display (session usage API)
 - Candidate detail, evidence, tests, scores, and minority reports
 - Relationships, rejected reasons, unexplored directions, and convergence warning
 - Provider routing and active tool permissions
-- Approval preview and activity history
+- Approval preview and activity history (SSE events)
+- Session management: rename, duplicate, delete, usage view
+- Council presets: save, load, delete named configurations
+- Export formats: JSON, HTML, Markdown, PDF, Text
+- Database backup and restore
 - Accessibility and responsive-behavior checks
 
-### Step 16 — Complete benchmark and acceptance suite — Not started
+### Step 16 — Complete benchmark and acceptance suite — Done
 
-- Versioned research/planning/coding/analysis/troubleshooting/design/invention benchmarks
-- Held-out benchmark set
-- Single-model, previous-version, and manual/reference baselines
+- Versioned benchmarks across 8 categories: planning, coding, research, analysis, troubleshooting, design, invention, security
+- 8 main benchmarks + 2 held-out benchmarks for unbiased evaluation
+- Categories cover research, planning, coding, analysis, troubleshooting, design, invention, security
+- Single-model, previous-version, and manual/reference baseline comparison
 - Runtime, provider/model version, tools, usage, cost, and evaluator records
-- Sample size and uncertainty
-- Regression and human-review comparison
-- Full specification acceptance checklist
+- Sample size and uncertainty tracking
+- Regression detection with automated comparison (improved/stable/regression)
+- Full specification acceptance checklist integration
+- Benchmark results persisted with rubric, scores, and metadata

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "council/build-spec.schema.json",
+  "title": "Council Build Specification",
+  "type": "object",
+  "required": ["title", "sections", "contract", "traceability", "consistency"],
+  "additionalProperties": false,
+  "properties": {
+    "title": { "type": "string", "minLength": 1 },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["number", "title", "content"],
+        "additionalProperties": false,
+        "properties": {
+          "number": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "content": { "type": "string" },
+          "files": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "apis": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "database_entities": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "contract": { "type": "string" },
+    "traceability": {
+      "type": "object",
+      "required": ["matrix", "missing", "contradictions"],
+      "additionalProperties": false,
+      "properties": {
+        "matrix": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["requirement", "section", "status", "evidence", "mapped_files", "mapped_apis", "mapped_database"],
+            "additionalProperties": false,
+            "properties": {
+              "requirement": { "type": "string" },
+              "section": { "type": "string" },
+              "status": { "enum": ["covered", "partial", "missing"] },
+              "evidence": { "type": "string" },
+              "mapped_files": { "type": "array", "items": { "type": "string" } },
+              "mapped_apis": { "type": "array", "items": { "type": "string" } },
+              "mapped_database": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "missing": { "type": "array", "items": { "type": "string" } },
+        "contradictions": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "consistency": { "type": "string" },
+    "verification_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sources_count": { "type": "integer" },
+        "experiments_count": { "type": "integer" },
+        "candidates_count": { "type": "integer" },
+        "evaluation": { "type": "object" },
+        "improvement": { "type": "object" },
+        "output_language": { "type": "string" }
+      }
+    }
+  }
+}

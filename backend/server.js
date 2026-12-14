@@ -833,6 +833,104 @@ app.delete('/api/sessions/:id', async (request, reply) => {
   return { deleted: true };
 });
 
+app.patch('/api/sessions/:id', async (request, reply) => {
+  const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+  if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+  const title = typeof request.body?.title === 'string' ? request.body.title.trim() : '';
+  if (!title || title.length > 200) {
+    return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Title must be 1-200 characters.' } });
+  }
+  db.prepare('UPDATE sessions SET title=?, updated_at=? WHERE id=?').run(title, new Date().toISOString(), request.params.id);
+  return { id: request.params.id, title };
+});
+
+app.get('/api/sessions/:id/usage', async (request, reply) => {
+  const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+  if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
+  const jobs = db.prepare('SELECT id FROM jobs WHERE session_id=?').all(request.params.id);
+  let totalTokens = 0;
+  let totalCost = 0;
+  const byProvider = {};
+  const byJob = {};
+  for (const job of jobs) {
+    const usage = db.prepare('SELECT * FROM usage WHERE job_id=?').all(job.id);
+    let jobTokens = 0;
+    let jobCost = 0;
+    for (const u of usage) {
+      const tokens = (u.input_tokens || 0) + (u.output_tokens || 0);
+      totalTokens += tokens;
+      jobTokens += tokens;
+      if (u.actual_cost) {
+        totalCost += u.actual_cost;
+        jobCost += u.actual_cost;
+      } else if (u.estimated_cost) {
+        totalCost += u.estimated_cost;
+        jobCost += u.estimated_cost;
+      }
+      const provider = u.provider_id;
+      byProvider[provider] = (byProvider[provider] || 0) + tokens;
+    }
+    byJob[job.id] = { tokens: jobTokens, cost: jobCost };
+  }
+  return { sessionId: request.params.id, totalTokens, totalCost, byProvider, byJob };
+});
+
+app.get('/api/presets', async () => {
+  const presets = db.prepare('SELECT key, value_json FROM settings WHERE key LIKE "preset_%"').all();
+  return { presets: presets.map(p => ({ name: p.key.replace('preset_', ''), config: jsonValue(p.value_json, '{}') })) };
+});
+
+app.post('/api/presets', async (request, reply) => {
+  const { name, config } = request.body || {};
+  if (!name || typeof name !== 'string' || !/^[a-zA-Z0-9_-]{1,50}$/.test(name)) {
+    return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Preset name must be alphanumeric with underscores/hyphens.' } });
+  }
+  if (!config || typeof config !== 'object') {
+    return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Config must be an object.' } });
+  }
+  const key = `preset_${name}`;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO settings(key, value_json, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at
+  `).run(key, JSON.stringify(config), now);
+  return { name, saved: true };
+});
+
+app.delete('/api/presets/:name', async (request, reply) => {
+  const name = request.params.name;
+  if (!/^[a-zA-Z0-9_-]{1,50}$/.test(name)) {
+    return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid preset name.' } });
+  }
+  const key = `preset_${name}`;
+  db.prepare('DELETE FROM settings WHERE key=?').run(key);
+  return { deleted: true };
+});
+
+app.get('/api/export/html', async (request) => {
+  const sessionId = request.query?.sessionId;
+  const session = sessionId ? db.prepare('SELECT * FROM sessions WHERE id=?').get(sessionId) : null;
+  if (sessionId && !session) throw Object.assign(new Error('Session not found.'), { code: 'NOT_FOUND', statusCode: 404 });
+  const sessions = session ? [session] : db.prepare('SELECT * FROM sessions').all();
+  let html = '<!doctype html><meta charset="utf-8"><title>Council Export</title><style>body{font-family:system-ui;margin:2rem;max-width:800px}pre{background:#f4f4f4;padding:1rem;overflow:auto}code{background:#f4f4f4;padding:.2rem.4rem}.session{border-bottom:1px solid #ddd;padding:1rem 0}</style>';
+  for (const s of sessions) {
+    html += `<div class="session"><h2>${s.title}</h2><p><small>${s.status} · ${s.created_at}</small></p><div>${s.final_output ? s.final_output.replace(/\n/g, '<br>') : 'No output'}</div></div>`;
+  }
+  return reply.type('text/html').send(html);
+});
+
+app.get('/api/export/markdown', async (request) => {
+  const sessionId = request.query?.sessionId;
+  const session = sessionId ? db.prepare('SELECT * FROM sessions WHERE id=?').get(sessionId) : null;
+  if (sessionId && !session) throw Object.assign(new Error('Session not found.'), { code: 'NOT_FOUND', statusCode: 404 });
+  const sessions = session ? [session] : db.prepare('SELECT * FROM sessions').all();
+  let md = '# Council Session Export\n\n';
+  for (const s of sessions) {
+    md += `## ${s.title}\n\n**Status:** ${s.status}  \n**Created:** ${s.created_at}  \n**Updated:** ${s.updated_at}\n\n${s.final_output || 'No output'}\n\n---\n\n`;
+  }
+  return reply.type('text/markdown').send(md);
+});
+
 app.get('/api/settings', async () => ({
   settings: db.prepare('SELECT key, value_json FROM settings').all().reduce((all, row) => {
     all[row.key] = jsonValue(row.value_json, '{}');
