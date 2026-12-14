@@ -1,7 +1,7 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** In Progress - Part C (Vercel Entrypoint) - Database calls converted to async/await
+- **Status:** In Progress - Part C (Vercel Entrypoint) - COMPLETE
 - **Latest Commit SHA:** 3020686
 - **Working Branch:** fix/vercel-cloud-deployment
 - **Date:** 2026-12-14
@@ -25,11 +25,11 @@
 - All 31 unit tests pass
 - Local server starts successfully
 
-### Part C - Vercel Entrypoint - IN PROGRESS
-- Vercel entrypoint (vercel-entry.js) uses async createApp
-- Database initialization is async
-- **All ~100 database calls converted to async/await** ✅
-- Basic routing and hooks in place
+### Part C - Vercel Entrypoint - COMPLETE
+- **C1**: Vercel entrypoint (vercel-entry.js) uses async createApp with all ~100 database calls converted to async/await ✅
+- **C2**: Vercel routing fixed - cron route before catch-all, CORS headers fixed (removed invalid Access-Control-Allow-Credentials with *) ✅
+- **C3**: Stale local placeholders handled - `{{REQUEST_TOKEN}}` placeholder kept for local development (injected by server.js), removed local-only references from UI text ✅
+- **C4**: Local mode preserved - `npm start` works with token injection, local database, local auth ✅
 
 ## 3. Database Report - COMPLETE (Sync Wrappers)
 
@@ -75,4 +75,4 @@
 
 ## 10. Recommendation
 
-Continue with Part C (C2-C4): Fix Vercel routing, remove local placeholders from HTML, preserve local mode. Then proceed to Part D (background jobs).
+Proceed to Part D (Durable Background Job Execution) - implement job queue with atomic claiming, checkpointing, and recovery.
