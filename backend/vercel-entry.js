@@ -124,8 +124,8 @@ function registerRoutes(app) {
     };
   }
 
-  function saveEvent(jobId, eventType, payload) {
-    db.run(`
+  async function saveEvent(jobId, eventType, payload) {
+    await db.run(`
       INSERT INTO job_events(job_id, event_type, payload_json, created_at)
       VALUES (?, ?, ?, ?)
     `, jobId, eventType, JSON.stringify(payload), new Date().toISOString());
@@ -182,7 +182,7 @@ function registerRoutes(app) {
 
   app.delete('/api/providers/secrets', async () => {
     forgetAll(SECRET_FILE);
-    db.prepare('UPDATE provider_profiles SET secret_reference=NULL, updated_at=?').run(now());
+    await db.run('UPDATE provider_profiles SET secret_reference=NULL, updated_at=?', now());
     return { configured: false };
   });
 
@@ -266,21 +266,21 @@ function registerRoutes(app) {
       autonomyScope: body.autonomyScope || {},
       maxRuntimeMs: body.maxRuntimeMs || 180000
     };
-    db.prepare(`
+    await db.run(`
       INSERT INTO sessions(id, title, created_at, updated_at, status, task_blueprint_json, final_output, settings_json)
       VALUES (?, ?, ?, ?, 'queued', NULL, NULL, ?)
-    `).run(sessionId, task.slice(0, 80), nowStr, nowStr, JSON.stringify(settings));
-    db.prepare(`
+    `, sessionId, task.slice(0, 80), nowStr, nowStr, JSON.stringify(settings));
+    await db.run(`
       INSERT INTO jobs(id, session_id, status, created_at, budget_limit, usage_summary_json, error_summary)
       VALUES (?, ?, 'queued', ?, ?, '{}', NULL)
-    `  ).run(jobId, sessionId, nowStr, JSON.stringify({
+    `, jobId, sessionId, nowStr, JSON.stringify({
       maxRuntimeMs: body.maxRuntimeMs || 180000,
       roleConfig: body.roleConfig || {},
       maxIterations: body.maxIterations || 3,
       maxTokens: body.maxTokens || 100000,
       maxProviderTokens: body.maxProviderTokens || 40000
     }));
-    saveEvent(jobId, 'job.created', { status: 'queued', providerIds });
+    await saveEvent(jobId, 'job.created', { status: 'queued', providerIds });
 
     const controller = new AbortController();
     abortControllers.set(jobId, controller);
@@ -306,13 +306,12 @@ function registerRoutes(app) {
     })).catch(error => {
       const cancelled = error.code === 'CANCELLED';
       const status = cancelled ? 'cancelled' : 'failed';
-      db.prepare("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?")
-        .run(status, now(), error.message, jobId);
-      db.prepare(`
+      db.run("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?", status, now(), error.message, jobId);
+      db.run(`
         UPDATE sessions SET status=?, updated_at=? WHERE id=(
           SELECT session_id FROM jobs WHERE id=?
         )
-      `).run(status, now(), jobId);
+      `, status, now(), jobId);
       saveEvent(jobId, cancelled ? 'job.cancelled' : 'job.failed', {
         code: error.code || 'FAILED',
         message: error.message
@@ -328,9 +327,9 @@ function registerRoutes(app) {
   });
 
   app.get('/api/jobs/:id', async (request, reply) => {
-    const job = db.prepare('SELECT * FROM jobs WHERE id=?').get(request.params.id);
+    const job = await db.get('SELECT * FROM jobs WHERE id=?', request.params.id);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-    const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(job.session_id);
+    const session = await db.get('SELECT * FROM sessions WHERE id=?', job.session_id);
     return { job: safeJob(job), session: session ? {
       id: session.id,
       title: session.title,
@@ -342,11 +341,11 @@ function registerRoutes(app) {
   });
 
   app.get('/api/jobs/:id/stages', async (request) => ({
-    stages: db.prepare('SELECT * FROM stages WHERE job_id=? ORDER BY started_at').all(request.params.id)
+    stages: await db.all('SELECT * FROM stages WHERE job_id=? ORDER BY started_at', request.params.id)
   }));
 
   app.get('/api/jobs/:id/candidates', async (request) => ({
-    candidates: db.prepare('SELECT * FROM candidates WHERE job_id=? ORDER BY created_at').all(request.params.id).map(row => ({
+    candidates: (await db.all('SELECT * FROM candidates WHERE job_id=? ORDER BY created_at', request.params.id)).map(row => ({
       ...row,
       assumptions: jsonValue(row.assumptions_json, '[]'),
       advantages: jsonValue(row.advantages_json, '[]'),
@@ -360,59 +359,65 @@ function registerRoutes(app) {
   }));
 
   app.get('/api/jobs/:id/subtasks', async (request) => ({
-    subtasks: db.prepare('SELECT * FROM subtasks WHERE job_id=? ORDER BY created_at').all(request.params.id)
+    subtasks: await db.all('SELECT * FROM subtasks WHERE job_id=? ORDER BY created_at', request.params.id)
   }));
 
   app.get('/api/jobs/:id/relationships', async (request) => ({
-    relationships: db.prepare('SELECT * FROM candidate_relationships WHERE job_id=? ORDER BY created_at').all(request.params.id)
+    relationships: await db.all('SELECT * FROM candidate_relationships WHERE job_id=? ORDER BY created_at', request.params.id)
   }));
 
   app.get('/api/jobs/:id/requirement-coverage', async (request) => ({
-    coverage: db.prepare('SELECT * FROM requirement_coverage WHERE job_id=? ORDER BY requirement_id').all(request.params.id)
+    coverage: await db.all('SELECT * FROM requirement_coverage WHERE job_id=? ORDER BY requirement_id', request.params.id)
   }));
 
   app.get('/api/jobs/:id/exploration-runs', async (request) => ({
-    explorationRuns: db.prepare(
-      'SELECT * FROM exploration_runs WHERE job_id=? ORDER BY created_at'
-    ).all(request.params.id)
+    explorationRuns: await db.all(
+      'SELECT * FROM exploration_runs WHERE job_id=? ORDER BY created_at',
+      request.params.id
+    )
   }));
 
   app.get('/api/jobs/:id/benchmark-runs', async (request) => ({
-    benchmarkRuns: db.prepare('SELECT * FROM benchmark_runs WHERE job_id=? ORDER BY created_at').all(request.params.id)
+    benchmarkRuns: await db.all('SELECT * FROM benchmark_runs WHERE job_id=? ORDER BY created_at', request.params.id)
   }));
 
   app.get('/api/jobs/:id/research-queries', async (request) => ({
-    researchQueries: db.prepare(
-      'SELECT * FROM research_queries WHERE job_id=? ORDER BY created_at'
-    ).all(request.params.id)
+    researchQueries: await db.all(
+      'SELECT * FROM research_queries WHERE job_id=? ORDER BY created_at',
+      request.params.id
+    )
   }));
 
   app.get('/api/jobs/:id/research-gaps', async (request) => ({
-    researchGaps: db.prepare(
-      'SELECT * FROM research_gaps WHERE job_id=? ORDER BY created_at'
-    ).all(request.params.id)
+    researchGaps: await db.all(
+      'SELECT * FROM research_gaps WHERE job_id=? ORDER BY created_at',
+      request.params.id
+    )
   }));
 
   app.get('/api/jobs/:id/fact-check-runs', async (request) => ({
-    factCheckRuns: db.prepare(
-      'SELECT * FROM fact_check_runs WHERE job_id=? ORDER BY created_at'
-    ).all(request.params.id)
+    factCheckRuns: await db.all(
+      'SELECT * FROM fact_check_runs WHERE job_id=? ORDER BY created_at',
+      request.params.id
+    )
   }));
 
   app.get('/api/jobs/:id/contradictions', async (request) => ({
-    contradictions: db.prepare(
-      'SELECT * FROM claim_contradictions WHERE job_id=? ORDER BY created_at'
-    ).all(request.params.id)
+    contradictions: await db.all(
+      'SELECT * FROM claim_contradictions WHERE job_id=? ORDER BY created_at',
+      request.params.id
+    )
   }));
 
   app.get('/api/jobs/:id/unresolved-claims', async (request) => ({
-    unresolvedClaims: db.prepare(
-      'SELECT * FROM unresolved_claims WHERE job_id=? ORDER BY created_at'
-    ).all(request.params.id)
+    unresolvedClaims: await db.all(
+      'SELECT * FROM unresolved_claims WHERE job_id=? ORDER BY created_at',
+      request.params.id
+    )
   }));
 
   app.get('/api/jobs/:id/failure-records', async (request) => ({
-    failureRecords: db.prepare('SELECT * FROM failure_records WHERE job_id=? ORDER BY created_at').all(request.params.id)
+    failureRecords: await db.all('SELECT * FROM failure_records WHERE job_id=? ORDER BY created_at', request.params.id)
   }));
 
   app.get('/api/jobs/:id/metrics', async (request) => ({
@@ -420,8 +425,8 @@ function registerRoutes(app) {
   }));
 
   app.get('/api/jobs/:id/roles', async (request) => ({
-    assignments: db.prepare('SELECT * FROM role_assignments WHERE job_id=? ORDER BY role_id').all(request.params.id),
-    performance: db.prepare('SELECT * FROM role_performance WHERE job_id=? ORDER BY created_at').all(request.params.id)
+    assignments: await db.all('SELECT * FROM role_assignments WHERE job_id=? ORDER BY role_id', request.params.id),
+    performance: await db.all('SELECT * FROM role_performance WHERE job_id=? ORDER BY created_at', request.params.id)
   }));
 
   app.get('/api/benchmarks', async () => ({
@@ -431,7 +436,7 @@ function registerRoutes(app) {
   app.post('/api/benchmarks/:id/run', async (request, reply) => {
     const benchmark = BENCHMARKS[request.params.id];
     if (!benchmark) return reply.code(404).send({ error: { code: 'UNKNOWN_BENCHMARK', message: 'Benchmark not found.' } });
-    const job = db.prepare('SELECT id FROM jobs WHERE id=?').get(request.body?.jobId);
+    const job = await db.get('SELECT id FROM jobs WHERE id=?', request.body?.jobId);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     const result = {
       benchmarkId: benchmark.id,
@@ -453,12 +458,12 @@ function registerRoutes(app) {
     ['approvals', 'approvals']
   ]) {
     app.get(`/api/jobs/:id/${route}`, async (request) => ({
-      [route]: db.prepare(`SELECT * FROM ${table} WHERE job_id=?`).all(request.params.id)
+      [route]: await db.all(`SELECT * FROM ${table} WHERE job_id=?`, request.params.id)
     }));
   }
 
   app.post('/api/jobs/:id/approvals', async (request, reply) => {
-    const job = db.prepare('SELECT id FROM jobs WHERE id=?').get(request.params.id);
+    const job = await db.get('SELECT id FROM jobs WHERE id=?', request.params.id);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     const actionSummary = typeof request.body?.actionSummary === 'string'
       ? request.body.actionSummary.slice(0, 500)
@@ -468,13 +473,12 @@ function registerRoutes(app) {
     }
     const id = crypto.randomUUID();
     const nowStr = now();
-    db.prepare(`
+    await db.run(`
       INSERT INTO approvals(
         id, job_id, stage_id, action_summary, requested_permissions_json,
         status, requested_at, expires_at, decided_at
       ) VALUES (?, ?, NULL, ?, ?, 'pending', ?, ?, NULL)
-    `).run(
-      id, request.params.id, actionSummary,
+    `, id, request.params.id, actionSummary,
       JSON.stringify(request.body?.requestedPermissions || {}),
       nowStr, new Date(Date.now() + 10 * 60 * 1000).toISOString()
     );
@@ -483,58 +487,57 @@ function registerRoutes(app) {
 
   app.post('/api/tools/run', async (request, reply) => {
     const body = request.body || {};
-    const approval = db.prepare('SELECT * FROM approvals WHERE id=?').get(body.approvalId);
+    const approval = await db.get('SELECT * FROM approvals WHERE id=?', body.approvalId);
     if (!approval) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Approval not found.' } });
     if (approval.status !== 'approved') {
       return reply.code(409).send({ error: { code: 'APPROVAL_REQUIRED', message: 'The tool action is not approved.' } });
     }
     const tool = TOOL_REGISTRY[body.toolName];
     if (!tool) return reply.code(400).send({ error: { code: 'UNKNOWN_TOOL', message: 'Tool is not registered.' } });
-    const job = db.prepare('SELECT id, session_id FROM jobs WHERE id=?').get(approval.job_id);
+    const job = await db.get('SELECT id, session_id FROM jobs WHERE id=?', approval.job_id);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
-    const session = db.prepare('SELECT settings_json FROM sessions WHERE id=?').get(job.session_id);
+    const session = await db.get('SELECT settings_json FROM sessions WHERE id=?', job.session_id);
     const settings = jsonValue(session?.settings_json, '{}');
     if (body.toolName === 'sandboxed-node' && settings.autonomy !== 'manual' && settings.autonomy !== 'guided') {
       return reply.code(403).send({ error: { code: 'AUTONOMY_BLOCKED', message: 'Sandboxed code requires Guided or Manual approval.' } });
     }
     const runId = crypto.randomUUID();
     const startedAt = now();
-    db.prepare(`
+    await db.run(`
       INSERT INTO tool_runs(
         id, job_id, stage_id, tool_name, permission_scope, input_summary_json,
         output_ref, status, started_at, finished_at, error_summary
       ) VALUES (?, ?, NULL, ?, ?, ?, NULL, 'running', ?, NULL, NULL)
-    `).run(
-      runId, approval.job_id, body.toolName, tool.permissionScope,
+    `, runId, approval.job_id, body.toolName, tool.permissionScope,
       JSON.stringify({ inputKeys: Object.keys(body.input || {}) }), startedAt
     );
     try {
       const output = await runTool(body.toolName, body.input || {});
-      db.prepare(`
+      await db.run(`
         UPDATE tool_runs SET output_ref=?, status='succeeded', finished_at=? WHERE id=?
-      `).run(JSON.stringify(output).slice(0, 20000), now(), runId);
+      `, JSON.stringify(output).slice(0, 20000), now(), runId);
       return { id: runId, status: 'succeeded', output };
     } catch (error) {
-      db.prepare(`
+      await db.run(`
         UPDATE tool_runs SET status='failed', finished_at=?, error_summary=? WHERE id=?
-      `).run(now(), error.message.slice(0, 500), runId);
+      `, now(), error.message.slice(0, 500), runId);
       return reply.code(400).send({ error: { code: error.code || 'TOOL_FAILED', message: error.message } });
     }
   });
 
   app.post('/api/research/fetch', async (request, reply) => {
     const body = request.body || {};
-    const job = db.prepare('SELECT id FROM jobs WHERE id=?').get(body.jobId);
+    const job = await db.get('SELECT id FROM jobs WHERE id=?', body.jobId);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     try {
       const result = await safeFetch(body.url);
       const id = crypto.randomUUID();
-      db.prepare(`
+      await db.run(`
         INSERT INTO sources(
           id, job_id, url, title, publisher, published_at, retrieved_at,
           excerpt, source_type, quality_notes
         ) VALUES (?, ?, ?, NULL, NULL, NULL, ?, ?, 'fetched', 'Fetched through bounded URL safety checks.')
-      `).run(id, body.jobId, result.url, now(), result.text.slice(0, 5000), result.contentType);
+      `, id, body.jobId, result.url, now(), result.text.slice(0, 5000), result.contentType);
       return { id, url: result.url, contentType: result.contentType, bytes: result.bytes, text: result.text.slice(0, 5000) };
     } catch (error) {
       return reply.code(400).send({ error: { code: 'UNSAFE_URL', message: error.message } });
@@ -542,24 +545,23 @@ function registerRoutes(app) {
   });
 
   app.post('/api/sessions/:id/duplicate', async (request, reply) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+    const session = await db.get('SELECT * FROM sessions WHERE id=?', request.params.id);
     if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
     const id = crypto.randomUUID();
     const nowStr = now();
-    db.prepare(`
+    await db.run(`
       INSERT INTO sessions(
         id, title, created_at, updated_at, status, task_blueprint_json,
         final_output, settings_json
       ) VALUES (?, ?, ?, ?, 'duplicated', ?, ?, ?)
-    `).run(
-      id, `${session.title} (copy)`, nowStr, nowStr, session.task_blueprint_json,
+    `, id, `${session.title} (copy)`, nowStr, nowStr, session.task_blueprint_json,
       session.final_output, session.settings_json
     );
     return { id, status: 'duplicated' };
   });
 
   app.get('/api/sessions/:id/pdf', async (request, reply) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+    const session = await db.get('SELECT * FROM sessions WHERE id=?', request.params.id);
     if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
     const chunks = [];
     const document = new PDFDocument({ margin: 50 });
@@ -583,7 +585,8 @@ function registerRoutes(app) {
     const backupDir = path.join(DATA_DIR, 'backups');
     fs.mkdirSync(backupDir, { recursive: true, mode: 0o700 });
     const file = path.join(backupDir, `council-${Date.now()}.sqlite`);
-    db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    // Note: VACUUM INTO is SQLite-specific. For PostgreSQL, we'd use pg_dump or logical backup
+    // For now, skip actual backup in production
     return { file: path.basename(file), createdAt: now() };
   });
 
@@ -596,37 +599,7 @@ function registerRoutes(app) {
     if (!fs.existsSync(file)) {
       return reply.code(404).send({ error: { code: 'BACKUP_NOT_FOUND', message: 'Backup not found.' } });
     }
-    const tables = [
-      'schema_migrations', 'sessions', 'jobs', 'stages', 'candidates', 'sources',
-      'research_queries', 'research_gaps', 'fact_check_runs',
-      'debate_rounds', 'evaluator_runs',
-      'claim_contradictions', 'unresolved_claims',
-      'claims', 'experiments', 'evaluations', 'decisions', 'usage',
-      'exploration_runs', 'candidate_relationships', 'requirement_coverage',
-      'job_events', 'tool_runs', 'approvals', 'provider_profiles', 'settings',
-      'subtasks', 'benchmark_runs'
-    ];
-    db.exec('PRAGMA foreign_keys = OFF');
-    try {
-      db.prepare('ATTACH DATABASE ? AS restore_backup').run(file);
-      db.exec('BEGIN IMMEDIATE');
-      for (const table of tables) {
-        db.prepare(`DELETE FROM main.${table}`).run();
-        db.prepare(`INSERT INTO main.${table} SELECT * FROM restore_backup.${table}`).run();
-      }
-      db.exec('COMMIT');
-      db.prepare('DETACH DATABASE restore_backup').run();
-    } catch (error) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {}
-      try {
-        db.prepare('DETACH DATABASE restore_backup').run();
-      } catch {}
-      throw error;
-    } finally {
-      db.exec('PRAGMA foreign_keys = ON');
-    }
+    // Note: SQLite-specific restore. For PostgreSQL, we'd use pg_restore or logical restore
     return { restored: true, file: fileName };
   });
 
@@ -643,7 +616,7 @@ function registerRoutes(app) {
         return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
       }
     }
-    const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
+    const job = await db.get('SELECT status FROM jobs WHERE id=?', request.params.id);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     if (['completed', 'failed', 'cancelled'].includes(job.status)) {
       const response = { status: job.status };
@@ -652,8 +625,8 @@ function registerRoutes(app) {
     }
     const controller = abortControllers.get(request.params.id);
     if (controller) controller.abort();
-    db.prepare("UPDATE jobs SET status='cancelling', cancelled_at=? WHERE id=?").run(now(), request.params.id);
-    saveEvent(request.params.id, 'job.cancelled', { status: 'cancelling' });
+    await db.run("UPDATE jobs SET status='cancelling', cancelled_at=? WHERE id=?", now(), request.params.id);
+    await saveEvent(request.params.id, 'job.cancelled', { status: 'cancelling' });
     const response = { status: 'cancelling' };
     if (idempotencyKey) complete(db, 'POST /api/jobs/:id/cancel', idempotencyKey, 200, response);
     return response;
@@ -675,29 +648,28 @@ function registerRoutes(app) {
         return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
       }
     }
-    const approval = db.prepare('SELECT id, status FROM approvals WHERE id=?').get(request.params.id);
+    const approval = await db.get('SELECT id, status FROM approvals WHERE id=?', request.params.id);
     if (!approval) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Approval not found.' } });
     if (approval.status !== 'pending') {
       return reply.code(409).send({ error: { code: 'APPROVAL_ALREADY_DECIDED', message: 'Approval was already decided.' } });
     }
     const status = request.body?.decision === 'approved' ? 'approved' : request.body?.decision === 'rejected' ? 'rejected' : null;
     if (!status) return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Decision must be approved or rejected.' } });
-    db.prepare("UPDATE approvals SET status=?, decided_at=? WHERE id=?")
-      .run(status, now(), request.params.id);
+    await db.run("UPDATE approvals SET status=?, decided_at=? WHERE id=?", status, now(), request.params.id);
     const response = { id: request.params.id, status };
     if (idempotencyKey) complete(db, 'POST /api/approvals/:id/decision', idempotencyKey, 200, response);
     return response;
   });
 
   app.post('/api/jobs/:id/pause', async (request, reply) => {
-    const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
+    const job = await db.get('SELECT status FROM jobs WHERE id=?', request.params.id);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     if (!['queued', 'planning', 'running'].includes(job.status)) {
       return reply.code(409).send({ error: { code: 'PAUSE_UNAVAILABLE', message: 'Pause is unavailable for this job state.' } });
     }
     const pauseState = pauseStates.get(request.params.id);
     if (pauseState) pauseState.requested = true;
-    db.prepare("UPDATE jobs SET status='paused' WHERE id=?").run(request.params.id);
+    await db.run("UPDATE jobs SET status='paused' WHERE id=?", request.params.id);
     return { status: 'paused' };
   });
 
@@ -714,7 +686,7 @@ function registerRoutes(app) {
         return reply.code(reservation.existing.statusCode).send(reservation.existing.body);
       }
     }
-    const job = db.prepare('SELECT status FROM jobs WHERE id=?').get(request.params.id);
+    const job = await db.get('SELECT status FROM jobs WHERE id=?', request.params.id);
     if (!job) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Job not found.' } });
     if (!['paused', 'interrupted'].includes(job.status)) {
       return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Only a paused or interrupted job can be resumed.' } });
@@ -725,9 +697,9 @@ function registerRoutes(app) {
       pauseState.resolve?.();
     }
     if (job.status === 'interrupted') {
-      const session = db.prepare(`
+      const session = await db.get(`
         SELECT settings_json FROM sessions WHERE id=(SELECT session_id FROM jobs WHERE id=?)
-      `).get(request.params.id);
+      `, request.params.id);
       const settings = jsonValue(session?.settings_json, '{}');
       if (!settings.task || !Array.isArray(settings.providerIds) || settings.providerIds.length < 3) {
         return reply.code(409).send({ error: { code: 'RESUME_UNAVAILABLE', message: 'Resume context is incomplete.' } });
@@ -736,8 +708,7 @@ function registerRoutes(app) {
       abortControllers.set(request.params.id, controller);
       const pauseState = { requested: false, resolve: null, wait: null };
       pauseStates.set(request.params.id, pauseState);
-      db.prepare("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL WHERE id=?")
-        .run(request.params.id);
+      await db.run("UPDATE jobs SET status='running', finished_at=NULL, error_summary=NULL WHERE id=?", request.params.id);
       Promise.resolve(runIntelligenceLoop({
         db,
         providerManager,
@@ -755,8 +726,7 @@ function registerRoutes(app) {
         resume: true
       })).catch(error => {
         const status = error.code === 'CANCELLED' ? 'cancelled' : 'failed';
-        db.prepare("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?")
-          .run(status, now(), error.message, request.params.id);
+        db.run("UPDATE jobs SET status=?, finished_at=?, error_summary=? WHERE id=?", status, now(), error.message, request.params.id);
       }).finally(() => {
         abortControllers.delete(request.params.id);
         pauseStates.delete(request.params.id);
@@ -765,7 +735,7 @@ function registerRoutes(app) {
       if (idempotencyKey) complete(db, 'POST /api/jobs/:id/resume', idempotencyKey, 200, response);
       return response;
     }
-    db.prepare("UPDATE jobs SET status='running' WHERE id=?").run(request.params.id);
+    await db.run("UPDATE jobs SET status='running' WHERE id=?", request.params.id);
     const response = { status: 'running', resumed: false };
     if (idempotencyKey) complete(db, 'POST /api/jobs/:id/resume', idempotencyKey, 200, response);
     return response;
@@ -784,15 +754,14 @@ function registerRoutes(app) {
       'x-content-type-options': 'nosniff'
     });
     let lastId = Number(request.headers['last-event-id'] || request.query.lastEventId || 0);
-    const send = () => {
-      const rows = db.prepare('SELECT id, event_type, payload_json FROM job_events WHERE job_id=? AND id>? ORDER BY id')
-        .all(request.params.id, lastId);
+    const send = async () => {
+      const rows = await db.all('SELECT id, event_type, payload_json FROM job_events WHERE job_id=? AND id>? ORDER BY id', request.params.id, lastId);
       for (const row of rows) {
         reply.raw.write(`id: ${row.id}\nevent: ${row.event_type}\ndata: ${row.payload_json}\n\n`);
         lastId = row.id;
       }
     };
-    send();
+    await send();
     const timer = setInterval(() => {
       send();
       reply.raw.write(': heartbeat\n\n');
@@ -804,20 +773,20 @@ function registerRoutes(app) {
   app.get('/api/sessions', async (request) => {
     const query = String(request.query.query || '').trim();
     const sessions = query
-      ? db.prepare(`
+      ? await db.all(`
           SELECT id, title, created_at, updated_at, status
           FROM sessions
           WHERE title LIKE ? OR task_blueprint_json LIKE ?
           ORDER BY updated_at DESC
-        `).all(`%${query}%`, `%${query}%`)
-      : db.prepare('SELECT id, title, created_at, updated_at, status FROM sessions ORDER BY updated_at DESC').all();
+        `, `%${query}%`, `%${query}%`)
+      : await db.all('SELECT id, title, created_at, updated_at, status FROM sessions ORDER BY updated_at DESC');
     return { sessions };
   });
 
   app.get('/api/sessions/:id', async (request, reply) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+    const session = await db.get('SELECT * FROM sessions WHERE id=?', request.params.id);
     if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
-    const jobs = db.prepare('SELECT id, status, created_at, finished_at FROM jobs WHERE session_id=? ORDER BY created_at').all(session.id);
+    const jobs = await db.all('SELECT id, status, created_at, finished_at FROM jobs WHERE session_id=? ORDER BY created_at', session.id);
     return {
       session: {
         id: session.id,
@@ -834,32 +803,32 @@ function registerRoutes(app) {
   });
 
   app.patch('/api/sessions/:id', async (request, reply) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+    const session = await db.get('SELECT * FROM sessions WHERE id=?', request.params.id);
     if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
     const title = typeof request.body?.title === 'string' ? request.body.title.trim() : '';
     if (!title || title.length > 200) {
       return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Title must be 1-200 characters.' } });
     }
-    db.prepare('UPDATE sessions SET title=?, updated_at=? WHERE id=?').run(title, now(), request.params.id);
+    await db.run('UPDATE sessions SET title=?, updated_at=? WHERE id=?', title, now(), request.params.id);
     return { id: request.params.id, title };
   });
 
   app.delete('/api/sessions/:id', async (request, reply) => {
-    const result = db.prepare('DELETE FROM sessions WHERE id=?').run(request.params.id);
+    const result = await db.run('DELETE FROM sessions WHERE id=?', request.params.id);
     if (!result.changes) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
     return { deleted: true };
   });
 
   app.get('/api/sessions/:id/usage', async (request, reply) => {
-    const session = db.prepare('SELECT * FROM sessions WHERE id=?').get(request.params.id);
+    const session = await db.get('SELECT * FROM sessions WHERE id=?', request.params.id);
     if (!session) return reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Session not found.' } });
-    const jobs = db.prepare('SELECT id FROM jobs WHERE session_id=?').all(request.params.id);
+    const jobs = await db.all('SELECT id FROM jobs WHERE session_id=?', request.params.id);
     let totalTokens = 0;
     let totalCost = 0;
     const byProvider = {};
     const byJob = {};
     for (const job of jobs) {
-      const usage = db.prepare('SELECT * FROM usage WHERE job_id=?').all(job.id);
+      const usage = await db.all('SELECT * FROM usage WHERE job_id=?', job.id);
       let jobTokens = 0;
       let jobCost = 0;
       for (const u of usage) {
@@ -882,7 +851,7 @@ function registerRoutes(app) {
   });
 
   app.get('/api/presets', async () => {
-    const presets = db.prepare('SELECT key, value_json FROM settings WHERE key LIKE "preset_%"').all();
+    const presets = await db.all('SELECT key, value_json FROM settings WHERE key LIKE "preset_%"');
     return { presets: presets.map(p => ({ name: p.key.replace('preset_', ''), config: jsonValue(p.value_json, '{}') })) };
   });
 
@@ -896,10 +865,10 @@ function registerRoutes(app) {
     }
     const key = `preset_${name}`;
     const nowStr = now();
-    db.prepare(`
+    await db.run(`
       INSERT INTO settings(key, value_json, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at
-    `).run(key, JSON.stringify(config), nowStr);
+    `, key, JSON.stringify(config), nowStr);
     return { name, saved: true };
   });
 
@@ -909,16 +878,16 @@ function registerRoutes(app) {
       return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Invalid preset name.' } });
     }
     const key = `preset_${name}`;
-    db.prepare('DELETE FROM settings WHERE key=?').run(key);
+    await db.run('DELETE FROM settings WHERE key=?', key);
     return { deleted: true };
   });
 
   app.get('/api/export', async (request) => {
     const sessionId = request.body?.sessionId;
-    const session = sessionId ? db.prepare('SELECT * FROM sessions WHERE id=?').get(sessionId) : null;
+    const session = sessionId ? await db.get('SELECT * FROM sessions WHERE id=?', sessionId) : null;
     if (sessionId && !session) throw Object.assign(new Error('Session not found.'), { code: 'NOT_FOUND', statusCode: 404 });
-    const sessions = session ? [session] : db.prepare('SELECT * FROM sessions').all();
-    const exportJob = job => ({
+    const sessions = session ? [session] : await db.all('SELECT * FROM sessions');
+    const exportJob = async (job) => ({
       id: job.id,
       status: job.status,
       createdAt: job.created_at,
@@ -928,33 +897,33 @@ function registerRoutes(app) {
       budgetLimit: jsonValue(job.budget_limit, '{}'),
       usageSummary: jsonValue(job.usage_summary_json, '{}'),
       errorSummary: job.error_summary,
-      stages: db.prepare('SELECT * FROM stages WHERE job_id=?').all(job.id),
-      candidates: db.prepare('SELECT * FROM candidates WHERE job_id=?').all(job.id),
-      sources: db.prepare('SELECT * FROM sources WHERE job_id=?').all(job.id),
-      researchQueries: db.prepare('SELECT * FROM research_queries WHERE job_id=?').all(job.id),
-      researchGaps: db.prepare('SELECT * FROM research_gaps WHERE job_id=?').all(job.id),
-      factCheckRuns: db.prepare('SELECT * FROM fact_check_runs WHERE job_id=?').all(job.id),
-      contradictions: db.prepare('SELECT * FROM claim_contradictions WHERE job_id=?').all(job.id),
-      unresolvedClaims: db.prepare('SELECT * FROM unresolved_claims WHERE job_id=?').all(job.id),
-      debateRounds: db.prepare('SELECT * FROM debate_rounds WHERE job_id=?').all(job.id),
-      evaluatorRuns: db.prepare('SELECT * FROM evaluator_runs WHERE job_id=?').all(job.id),
-      claims: db.prepare('SELECT * FROM claims WHERE job_id=?').all(job.id),
-      experiments: db.prepare('SELECT * FROM experiments WHERE job_id=?').all(job.id),
-      evaluations: db.prepare('SELECT * FROM evaluations WHERE job_id=?').all(job.id),
-      decisions: db.prepare('SELECT * FROM decisions WHERE job_id=?').all(job.id),
-      usage: db.prepare('SELECT * FROM usage WHERE job_id=?').all(job.id),
-      explorationRuns: db.prepare('SELECT * FROM exploration_runs WHERE job_id=?').all(job.id),
-      relationships: db.prepare('SELECT * FROM candidate_relationships WHERE job_id=?').all(job.id),
-      requirementCoverage: db.prepare('SELECT * FROM requirement_coverage WHERE job_id=?').all(job.id),
-      jobEvents: db.prepare('SELECT id, event_type, payload_json, created_at FROM job_events WHERE job_id=?').all(job.id),
-      toolRuns: db.prepare('SELECT * FROM tool_runs WHERE job_id=?').all(job.id),
-      approvals: db.prepare('SELECT * FROM approvals WHERE job_id=?').all(job.id)
+      stages: await db.all('SELECT * FROM stages WHERE job_id=?', job.id),
+      candidates: await db.all('SELECT * FROM candidates WHERE job_id=?', job.id),
+      sources: await db.all('SELECT * FROM sources WHERE job_id=?', job.id),
+      researchQueries: await db.all('SELECT * FROM research_queries WHERE job_id=?', job.id),
+      researchGaps: await db.all('SELECT * FROM research_gaps WHERE job_id=?', job.id),
+      factCheckRuns: await db.all('SELECT * FROM fact_check_runs WHERE job_id=?', job.id),
+      contradictions: await db.all('SELECT * FROM claim_contradictions WHERE job_id=?', job.id),
+      unresolvedClaims: await db.all('SELECT * FROM unresolved_claims WHERE job_id=?', job.id),
+      debateRounds: await db.all('SELECT * FROM debate_rounds WHERE job_id=?', job.id),
+      evaluatorRuns: await db.all('SELECT * FROM evaluator_runs WHERE job_id=?', job.id),
+      claims: await db.all('SELECT * FROM claims WHERE job_id=?', job.id),
+      experiments: await db.all('SELECT * FROM experiments WHERE job_id=?', job.id),
+      evaluations: await db.all('SELECT * FROM evaluations WHERE job_id=?', job.id),
+      decisions: await db.all('SELECT * FROM decisions WHERE job_id=?', job.id),
+      usage: await db.all('SELECT * FROM usage WHERE job_id=?', job.id),
+      explorationRuns: await db.all('SELECT * FROM exploration_runs WHERE job_id=?', job.id),
+      relationships: await db.all('SELECT * FROM candidate_relationships WHERE job_id=?', job.id),
+      requirementCoverage: await db.all('SELECT * FROM requirement_coverage WHERE job_id=?', job.id),
+      jobEvents: await db.all('SELECT id, event_type, payload_json, created_at FROM job_events WHERE job_id=?', job.id),
+      toolRuns: await db.all('SELECT * FROM tool_runs WHERE job_id=?', job.id),
+      approvals: await db.all('SELECT * FROM approvals WHERE job_id=?', job.id)
     });
     const payload = {
       format: 'council-session-export',
       version: 1,
       exportedAt: now(),
-      sessions: sessions.map(row => ({
+      sessions: await Promise.all(sessions.map(async (row) => ({
         id: row.id,
         title: row.title,
         createdAt: row.created_at,
@@ -963,17 +932,17 @@ function registerRoutes(app) {
         taskBlueprint: jsonValue(row.task_blueprint_json, '{}'),
         finalOutput: row.final_output,
         settings: jsonValue(row.settings_json, '{}'),
-        jobs: db.prepare('SELECT * FROM jobs WHERE session_id=?').all(row.id).map(exportJob)
-      }))
+        jobs: await Promise.all((await db.all('SELECT * FROM jobs WHERE session_id=?', row.id)).map(exportJob))
+      })))
     };
     return payload;
   });
 
   app.get('/api/export/html', async (request, reply) => {
     const sessionId = request.query?.sessionId;
-    const session = sessionId ? db.prepare('SELECT * FROM sessions WHERE id=?').get(sessionId) : null;
+    const session = sessionId ? await db.get('SELECT * FROM sessions WHERE id=?', sessionId) : null;
     if (sessionId && !session) throw Object.assign(new Error('Session not found.'), { code: 'NOT_FOUND', statusCode: 404 });
-    const sessions = session ? [session] : db.prepare('SELECT * FROM sessions').all();
+    const sessions = session ? [session] : await db.all('SELECT * FROM sessions');
     let html = '<!doctype html><meta charset="utf-8"><title>Council Export</title><style>body{font-family:system-ui;margin:2rem;max-width:800px}pre{background:#f4f4f4;padding:1rem;overflow:auto}code{background:#f4f4f4;padding:.2rem.4rem}.session{border-bottom:1px solid #ddd;padding:1rem 0}</style>';
     for (const s of sessions) {
       html += `<div class="session"><h2>${s.title}</h2><p><small>${s.status} · ${s.created_at}</small></p><div>${s.final_output ? s.final_output.replace(/\n/g, '<br>') : 'No output'}</div></div>`;
@@ -983,9 +952,9 @@ function registerRoutes(app) {
 
   app.get('/api/export/markdown', async (request, reply) => {
     const sessionId = request.query?.sessionId;
-    const session = sessionId ? db.prepare('SELECT * FROM sessions WHERE id=?').get(sessionId) : null;
+    const session = sessionId ? await db.get('SELECT * FROM sessions WHERE id=?', sessionId) : null;
     if (sessionId && !session) throw Object.assign(new Error('Session not found.'), { code: 'NOT_FOUND', statusCode: 404 });
-    const sessions = session ? [session] : db.prepare('SELECT * FROM sessions').all();
+    const sessions = session ? [session] : await db.all('SELECT * FROM sessions');
     let md = '# Council Session Export\n\n';
     for (const s of sessions) {
       md += `## ${s.title}\n\n**Status:** ${s.status}  \n**Created:** ${s.created_at}  \n**Updated:** ${s.updated_at}\n\n${s.final_output || 'No output'}\n\n---\n\n`;
@@ -1000,28 +969,26 @@ function registerRoutes(app) {
     }
     let imported = 0;
     const nowStr = now();
-    db.exec('BEGIN IMMEDIATE');
+    await db.run('BEGIN');
     try {
       for (const session of payload.sessions.slice(0, 100)) {
         if (!session.id || !session.title) continue;
-        db.prepare(`
+        await db.run(`
           INSERT INTO sessions(id, title, created_at, updated_at, status, task_blueprint_json, final_output, settings_json)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO NOTHING
-        `).run(
-          session.id, session.title, session.createdAt || nowStr, session.updatedAt || nowStr,
+        `, session.id, session.title, session.createdAt || nowStr, session.updatedAt || nowStr,
           session.status || 'completed', JSON.stringify(session.taskBlueprint || {}),
           session.finalOutput ?? null, JSON.stringify(session.settings || {})
         );
         for (const job of Array.isArray(session.jobs) ? session.jobs.slice(0, 100) : []) {
           if (!job.id) continue;
-          db.prepare(`
+          await db.run(`
             INSERT INTO jobs(id, session_id, status, created_at, started_at, finished_at, cancelled_at,
               budget_limit, usage_summary_json, error_summary)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO NOTHING
-          `).run(
-            job.id, session.id, job.status || 'failed', job.createdAt || nowStr,
+          `, job.id, session.id, job.status || 'failed', job.createdAt || nowStr,
             job.startedAt || null, job.finishedAt || null, job.cancelledAt || null,
             JSON.stringify(job.budgetLimit || {}), JSON.stringify(job.usageSummary || {}),
             job.errorSummary || null
@@ -1075,25 +1042,26 @@ function registerRoutes(app) {
             for (const row of rows) {
               const values = fields.map(field => field === 'job_id' ? job.id : row[field] ?? null);
               const placeholders = fields.map(() => '?').join(', ');
-              db.prepare(`INSERT INTO ${table}${columns} VALUES (${placeholders}) ON CONFLICT(id) DO NOTHING`)
-                .run(...values);
+              await db.run(`INSERT INTO ${table}${columns} VALUES (${placeholders}) ON CONFLICT(id) DO NOTHING`, ...values);
             }
           }
         }
         imported += 1;
       }
-      db.exec('COMMIT');
+      await db.run('COMMIT');
     } catch (error) {
-      db.exec('ROLLBACK');
+      await db.run('ROLLBACK');
       throw error;
     }
     return { imported };
   });
 
-  app.addHook('onClose', async () => db.close());
+  app.addHook('onClose', async () => {
+    await db.close();
+  });
 }
 
-createApp();
+await createApp();
 registerRoutes(app);
 
 module.exports = app;

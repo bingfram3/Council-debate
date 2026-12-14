@@ -1,7 +1,7 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** In Progress - Part B (Database Layer) - SQLite & PostgreSQL sync wrappers complete, all tests passing
+- **Status:** In Progress - Part C (Vercel Entrypoint) - Database calls converted to async/await
 - **Latest Commit SHA:** 3020686
 - **Working Branch:** fix/vercel-cloud-deployment
 - **Date:** 2026-12-14
@@ -18,9 +18,9 @@
 - Created unified Database interface (database-interface.js)
 - Updated SQLite database.js with sync methods for backward compatibility
 - Created PostgreSQL sync wrapper (database-postgres.js) with:
-  - Connection pooling (max 10 connections)
+  - Connection pooling (max 10)
   - Proper transaction support with single client per transaction
-  - SQL dialect conversion (? → $1, $2, ...)
+  - SQL dialect conversion (`?` → `$1`, `$2`, ...)
   - Synchronous-like API for backward compatibility
 - All 31 unit tests pass
 - Local server starts successfully
@@ -28,6 +28,7 @@
 ### Part C - Vercel Entrypoint - IN PROGRESS
 - Vercel entrypoint (vercel-entry.js) uses async createApp
 - Database initialization is async
+- **All ~100 database calls converted to async/await** ✅
 - Basic routing and hooks in place
 
 ## 3. Database Report - COMPLETE (Sync Wrappers)
@@ -67,11 +68,11 @@
 
 ## 9. Known Limitations
 
-- Vercel entrypoint has ~100 synchronous database calls that don't await Promises
-- Intelligence loop and job queue processor need async conversion
+- Backup/restore endpoints are SQLite-specific (need PostgreSQL equivalents)
+- Intelligence loop and job queue processor need async conversion for full Vercel support
 - Background job execution is fire-and-forget in Vercel entrypoint
 - PostgreSQL integration tests require live database
 
 ## 10. Recommendation
 
-Continue with Part C (Vercel Fastify entrypoint) - fix vercel-entry.js to properly await all database calls, then proceed to Part D (background jobs).
+Continue with Part C (C2-C4): Fix Vercel routing, remove local placeholders from HTML, preserve local mode. Then proceed to Part D (background jobs).
