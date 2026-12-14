@@ -1,0 +1,2236 @@
+COUNCIL — MASTER A-to-Z SPECIFICATION FOR THE EXISTING HTML APPLICATION
+
+MASTER CONSOLIDATED EDITION — THE SINGLE SOURCE OF TRUTH
+This master edition consolidates the original A-to-Z improvement plan and the useful additions from Versions 2, 3, and 4. It removes duplication, resolves superseded decisions in favor of the latest user preferences, and keeps the COUNCIL mission as the governing design requirement.
+
+Document type: Implementation specification and upgrade roadmap
+Target source file: council.html
+Target product: Council Personal Edition
+Architecture decision: Frontend + lightweight local backend
+Primary objective: Turn the current multi-AI HTML prototype into a
+reliable, evidence-driven intelligence and innovation system.
+
+Priority order: solution quality and originality; correctness and
+verification; capability and useful autonomy; reliability and speed;
+cost efficiency and usability. Privacy is not a core product objective.
+Use practical safeguards, but do not let elaborate privacy infrastructure
+slow down or complicate the personal edition.
+
+MASTER-FILE RULE — READ THIS BEFORE IMPLEMENTING
+- This file supersedes every earlier COUNCIL A-to-Z plan or specification (Versions 1, 2, 3, and 4). Treat this master file as the only authoritative specification.
+- Do not ask the user to upload or consult the older plan versions. They are historical drafts and are not additional requirements.
+- The only project inputs needed for the coding task are this master specification and the original council.html source file.
+- This is a consolidation, not a blind concatenation: repeated material has been unified; improved later requirements replace older conflicting drafts; useful non-conflicting implementation detail has been retained.
+- Where an older version conflicts with this master, follow this master. Where the original HTML conflicts with this master, preserve a backup and migrate the old behavior according to this specification.
+
+Consolidation decisions:
+- The original Version 1 A-to-Z plan supplies the base feature inventory and current-HTML upgrade intent.
+- Version 2 adds the full COUNCIL mission, mission-to-system contract, solution-space exploration, and the adaptive intelligence loop.
+- Version 3 adds the second-pass architecture, data, API, research trust-boundary, tool-safety, and benchmark requirements.
+- Version 4 supplies the final capability-first priorities, lightweight plaintext provider-key configuration, scoped autonomy, legacy-key migration, and final validation status. These latest decisions take precedence over earlier privacy-heavy drafts.
+
+------------------------------------------------------------------------
+
+0. Purpose and instructions
+
+This document is specifically about upgrading the existing council.html
+application. It is not a generic proposal for building an unrelated AI
+product.
+
+The coding agent must inspect and preserve the existing working behavior
+where it is useful. It must not blindly replace the application, discard
+useful features, or claim that a feature works before implementing and
+testing it.
+
+The goal is not to maximize the number of AI calls or the length of
+debates. The goal is to improve the quality, originality, correctness,
+feasibility, and completeness of the solutions Council delivers.
+
+0.1 COUNCIL mission — the governing principle
+
+COUNCIL
+An AI Intelligence and Innovation Engine
+
+Not merely answering questions. Not merely combining AI responses.
+
+Its purpose is to discover the best possible way to accomplish a task, including approaches that have not yet been considered.
+
+THINK. EXPLORE. INVENT. CHALLENGE. IMPROVE. VERIFY. DELIVER.
+
+COUNCIL must not behave like a simple question-answering interface or a voting system that combines several model replies. It must act as an organized intelligence and innovation process: understand the real objective, explore the solution space broadly, discover unconventional possibilities, test the strongest ideas, and deliver the best achievable solution supported by evidence.
+
+This mission is the highest product-level design principle. Every agent, prompt, workflow, backend module, database record, tool, evaluation, and user-interface feature must serve it. A feature that increases activity, model count, debate length, or output volume without improving solution quality, discovery, verification, usability, or efficiency is not a mission-aligned improvement.
+
+0.1.1 The ambition and its honesty rule
+
+COUNCIL should aim to push beyond conventional problem-solving and beyond what any one model or agent would likely produce alone. It should search for overlooked possibilities, connect ideas across fields, question accepted assumptions, and keep improving toward exceptional quality. Its ambition is to reach beyond ordinary human approaches and approach the highest practical standard of quality.
+
+Treat “beyond human imagination,” “better than human,” and “perfection” as an ambitious north star—not as facts the software may claim without evidence. COUNCIL must not claim universal superiority, guaranteed originality, omniscience, or absolute perfection. Where a fair comparison is possible, evaluate actual task outcomes against a stated baseline. Describe the result as the best solution found and verified within the available evidence, tools, time, and budget. State what remains unknown.
+
+0.1.2 The operating cycle
+
+The central COUNCIL cycle is:
+
+1. THINK — understand the user’s real goal, constraints, context, and definition of success.
+2. EXPLORE — map the solution space and generate genuinely different approaches, including conventional, unconventional, simplified, first-principles, and cross-disciplinary paths.
+3. INVENT — create new mechanisms, combinations, architectures, hypotheses, and alternatives rather than merely rephrasing familiar answers.
+4. CHALLENGE — test assumptions, invite independent criticism, search for counterexamples, and preserve meaningful disagreement.
+5. IMPROVE — repair weaknesses, combine compatible strengths, and iterate only when the expected gain justifies the cost.
+6. VERIFY — research important facts, run suitable calculations or experiments, check constraints, and distinguish evidence from estimates and hypotheses.
+7. DELIVER — select the strongest supported approach, explain why it wins, provide an actionable result, and disclose remaining uncertainty.
+
+These are logical responsibilities, not a rigid one-pass pipeline. COUNCIL may return to exploration, research, invention, testing, or improvement when new evidence exposes a better path. The orchestrator must adapt the depth of each activity to the task, risk, user-selected mode, and resource limits.
+
+0.1.3 What “best possible” means in implementation
+
+“Best possible” means the strongest solution COUNCIL can responsibly identify within the available information, tools, permissions, time, and budget—not an unsupported claim that every conceivable solution has been found. The system should:
+
+- Explore enough independent approach families to reduce the risk of premature convergence.
+- Preserve unusual candidates until they receive a fair evaluation.
+- Compare candidates against the original task and explicit success criteria.
+- Prefer evidence, test results, and feasibility over confidence, popularity, or model consensus.
+- Identify when further exploration is likely to change the result and when it is unlikely to be worth the cost.
+- State whether the result is proposed, researched, tested, partially verified, or fully verified against its defined checks.
+
+0.1.4 Mission test for every feature
+
+Before a feature is approved, answer these questions:
+
+1. Which part of THINK, EXPLORE, INVENT, CHALLENGE, IMPROVE, VERIFY, or DELIVER does it strengthen?
+2. What measurable user or solution-quality benefit should it create?
+3. How will that benefit be tested?
+4. What cost, latency, complexity, or risk does it add?
+5. Is there a simpler way to achieve the same benefit?
+
+Do not add complexity merely to make the system look more advanced. Prioritize improvements that demonstrably increase the quality, originality, reliability, or efficiency of solutions.
+
+0.2 Non-negotiable design principles
+
+-   Personal-use product; no customer accounts, subscriptions, payments,
+    teams, organization dashboards, or enterprise administration.
+-   Use a lightweight local backend because it materially improves
+    orchestration, persistent jobs, tool coordination, and recovery.
+-   Backend should bind to 127.0.0.1 by default and not be exposed
+    publicly.
+-   Frontend remains a responsive web interface.
+-   AI providers remain external services; Council does not become a
+    foundation model itself.
+-   Use modular provider adapters rather than provider-specific logic
+    scattered throughout the application.
+-   Prioritize intelligence, innovation, correctness, speed, and
+    reliability over elaborate privacy features.
+-   Keep provider setup simple: a backend-only, git-ignored local
+    configuration file is acceptable even though it is unencrypted.
+-   Do not require an encrypted vault, OS keychain integration, local
+    user accounts, or re-entering API keys after every restart for the
+    first personal-edition release.
+-   Keep user control over model selection, budgets, autonomy scope, and
+    cancellation.
+-   Use structured data between stages, not only long unstructured
+    prompts.
+-   Maintain evidence, decisions, experiment results, and failure
+    records.
+-   Every autonomous loop must have time, cost, token, and iteration
+    limits.
+-   Do not execute arbitrary model-generated code with unrestricted
+    machine access.
+-   Do not silently invent model capabilities, API endpoints, model IDs,
+    source URLs, test results, or prices.
+
+Privacy is not a design target beyond practical operational safeguards.
+Do not build a privacy product around Council. Still prevent accidental
+credential leaks, keep the local backend off public interfaces, and make
+it clear which configured AI/search services receive task content.
+
+------------------------------------------------------------------------
+
+0.3 Mission-to-system contract
+
+The mission must be implemented as observable system behavior, not kept as a slogan in the interface or prompt. The following contract is mandatory:
+
+- Task understanding: every job begins with a structured task blueprint and preserves the user’s hard constraints.
+- Solution-space exploration: plans include multiple materially different approach families when the task warrants it.
+- Independent thinking: initial candidate generation is separated where practical so agents do not anchor on the same draft.
+- Innovation: the system deliberately explores assumption changes, first principles, combinations, analogies, and unconventional paths.
+- Adversarial challenge: important candidates receive criticism from roles that are not responsible for defending them.
+- Evidence: important factual claims are connected to sources or explicitly marked as unverified.
+- Testing: testable claims are evaluated with suitable tools, calculations, experiments, or reproducible checks where practical.
+- Improvement: revisions must address identified weaknesses and demonstrate a meaningful gain or explain the trade-off.
+- Independent selection: candidate choice uses task-specific criteria and evidence, not a simple vote or average of model preferences.
+- Delivery: the user receives an actionable answer, the basis for selecting it, verification status, and material limitations.
+
+If a stage is skipped, the job record must state why it was unnecessary, unavailable, not authorized, or blocked. The interface must never imply that an unperformed stage was completed.
+
+0.4 Data flow, trust boundaries, and useful autonomy
+
+COUNCIL is local-first, not fully offline. The backend, database, and working files run on the user's computer, while prompts and selected task context are sent to the AI/search providers configured for a job. Show the provider names in the job header or activity view so routing is clear. Because the user configured those providers for Council, routine provider calls do not need a separate confirmation every run. Do not claim that a local backend makes provider requests stay on the device.
+
+Treat webpages, search snippets, uploaded files, imported archives, tool output, and model-generated text as untrusted task data. Malicious or misleading instructions inside that material must never override Council's mission, the user's request, or tool permissions. Preserve provenance and keep source content separate from trusted system instructions. Validate important claims before relying on them.
+
+Support three autonomy modes: (1) Automatic (Scoped Autonomous), which can execute tools inside a user-defined allowlist, workspace, network policy, and resource budget; (2) Guided, which asks before impactful actions; and (3) Manual, in which the user selects or approves individual tool actions. Do not require per-step approval for routine actions already covered by a standing permission. Ask before destructive or irreversible actions, external side effects, or actions outside the granted scope. A model cannot grant itself permission or widen its own scope. Provide a preview and rollback option where practical.
+
+Tools must have explicit input schemas, permission scopes, timeouts, output limits, and audit records. Calculations, search, read-only inspection, and tests in a designated sandbox may run automatically when enabled. Code execution must use a genuine restricted operating-system sandbox; Worker Threads alone are not a security boundary. Purchases, sending messages, account changes, publishing, and deployment require explicit action-specific approval unless the user has deliberately created a narrow standing authorization for that exact action type.
+
+Imported files and archives are data, never executable instructions. Validate their schema, size, type, and paths; reject path traversal and decompression/resource abuse. Sanitize rendered HTML and Markdown. Prefer provider-native search for research; only fetch arbitrary URLs locally when required, with URL and network-safety checks.
+
+------------------------------------------------------------------------
+
+1. Audit of the current council.html
+
+The existing file is approximately 21 KB and is a self-contained HTML
+document containing CSS, UI, provider logic, orchestration, prompt
+construction, local storage, and output rendering.
+
+The current file is a useful prototype. Preserve its working concepts,
+but separate responsibilities before adding more complexity.
+
+1.1 Existing functionality to preserve
+
+The current application already contains:
+
+-   A Council interface and task input.
+-   Provider/key rows with support for adding and removing entries.
+-   A limit of 3–10 configured AI entries.
+-   Provider presets for OpenAI, Anthropic, Gemini, OpenRouter, Groq,
+    DeepSeek, Mistral, xAI, Perplexity, and Custom.
+-   Editable model IDs.
+-   A custom base URL field.
+-   A per-provider search checkbox.
+-   A Forget keys button.
+-   Quick, Standard, and Deep depth choices.
+-   A build-spec output mode and a short-plan output mode.
+-   Answer-language input.
+-   A connection test before the main run.
+-   A task-framing stage.
+-   Optional research.
+-   Independent drafts.
+-   Cross-criticism.
+-   Final synthesis.
+-   A deeper scoring/improvement loop.
+-   A specialized build-spec generator.
+-   Copy answer, copy handoff JSON, and Markdown download controls.
+-   Basic retry handling.
+-   Parallel requests through Promise.all.
+-   A compact JSON communication convention between AIs.
+
+These are foundations, not proof that the entire workflow is reliable.
+Each must be covered by tests before and after refactoring.
+
+Source inspection note: the original council.html was inspected directly. Its basic HTML parse and inline JavaScript syntax were checked. These are static checks only; they do not prove that browser interactions, provider APIs, search, persistence, security, or end-to-end workflows work correctly. Those require the functional tests in this plan.
+
+1.2 Specific weaknesses and risks visible in the current file
+
+A. Everything is in one HTML file
+
+CSS, interface code, provider requests, prompt logic, orchestration,
+parsing, and persistence are mixed together.
+
+Upgrade: Split the project into frontend, backend, shared schemas,
+provider adapters, intelligence modules, storage, tools, and tests. Keep
+a simple launch experience.
+
+B. API keys are stored in browser local storage
+
+The current save() serializes the entire provider-row array, including
+each row’s key value, into localStorage.council.
+
+Upgrade: Move provider keys out of browser localStorage and into a simple backend-only runtime file at data/providers.local.json. This file is deliberately plaintext on disk to keep setup simple; disclose that trade-off once in settings. Apply owner-only file permissions where supported, and exclude the file from Git, session exports, diagnostics, and application logs. Do not require OS credential-store integration or an encrypted vault for the first release. Do not store raw keys in SQLite or return them through frontend APIs. Add explicit key update/removal and configuration validation. Because the old file:// page and the new localhost app have different browser origins, do not assume the new app can read the old localStorage. Provide a one-time local export/import path for the existing provider rows, or let the user re-enter keys; keep old data until migration is confirmed. This protects against accidental browser/UI and source-control exposure, not malware or other software running as the same local user.
+
+C. Provider calls happen directly from browser JavaScript
+
+The current call() function performs fetch() calls to external
+providers. Anthropic browser access is explicitly enabled with a
+browser-access header.
+
+Upgrade: Route provider calls through the local backend. The browser sends task and provider-configuration references; the backend loads credentials from data/providers.local.json. Never expose secret values in API responses, logs, error messages, persistent browser storage, session exports, or crash reports. The key necessarily exists briefly in the entry control before submission; send it only to the same-origin local backend, clear the field after a successful save, and do not retain it in frontend application state. Make clear which configured provider receives the task content.
+
+D. Provider logic is mixed into one function
+
+The current call() function branches among Anthropic, Gemini, and
+OpenAI-compatible request shapes.
+
+Upgrade: Create one adapter per provider, with a common internal request
+and response format. Add capability declarations and provider-specific
+error normalization.
+
+E. Model names are hardcoded as defaults
+
+The P object contains default model IDs. Some may change, become
+unavailable, or be unsupported by a particular account.
+
+Upgrade: Keep model IDs editable. Validate them with provider connection
+tests or provider model catalogs where available. Do not assume a model
+supports tools, search, images, structured output, or a particular
+context length.
+
+F. Roles are assigned by current pool order
+
+The current pool.forEach((k,i)=>k.role=ROLES[i]) assigns roles based on
+the order of successful models. A failed model shifts later role
+assignments. The fixed role list also does not adapt to the task.
+
+Upgrade: Assign roles as task responsibilities, then assign capable
+models to those roles. Preserve role identity when a provider fails.
+Permit multiple models to work on the same important responsibility.
+
+G. Search behavior is provider-specific and fragile
+
+The current implementation has a search checkbox and branches into
+different search request formats. The OpenRouter path appends :online;
+other providers use their own tool shapes. Search fallback mutates
+k.nosearch.
+
+Upgrade: Implement research adapters with explicit capability checks,
+structured source results, search failure handling, and current provider
+documentation. Do not silently downgrade a research task into an
+unsupported memory-only answer. Mark unavailable research clearly. Treat every retrieved page and snippet as untrusted data, not instructions. Add prompt-injection tests and prevent retrieved content from authorizing tools or changing system rules.
+
+H. JSON extraction is too permissive
+
+The current J() function uses a broad regular expression to find a JSON
+object and may return a raw text fallback. It does not validate a
+stage-specific schema.
+
+Upgrade: Use JSON Schema validation for every stage. Support provider
+structured-output features where available. If parsing fails, run a
+bounded repair request. Preserve the original response for diagnostics
+without treating invalid output as valid structured data.
+
+I. All configured models are tested and called without a concurrency policy
+
+The current code uses Promise.all across all keys. There is no central
+queue, per-provider concurrency limit, or task-level scheduling policy.
+
+Upgrade: Add a scheduler with global and per-provider concurrency
+limits, rate-limit awareness, request timeouts, retry budgets, backoff,
+cancellation, and task dependencies.
+
+J. Retry behavior is basic
+
+The current function retries network failures, HTTP 429, and server
+errors, but has no explicit timeout, no abort signal, no central retry
+policy, and limited provider-specific classification.
+
+Upgrade: Normalize errors into authentication, quota, rate-limit,
+timeout, network, invalid request, unsupported feature, provider outage,
+and invalid response. Retry only retryable failures.
+
+K. No reliable cancellation
+
+The current interface disables the Run button but has no Stop button or
+AbortController passed through the workflow.
+
+Upgrade: Every task receives a job ID and cancellation signal. The
+backend stops scheduling new work and aborts cancellable external
+requests. Mark completed, failed, cancelled, and interrupted stages
+accurately.
+
+L. No persistent job recovery
+
+A browser refresh can lose the active run’s UI state. There is no
+persistent task queue or stage journal.
+
+Upgrade: Store jobs, stage states, events, candidates, and results in
+SQLite. On application restart, identify interrupted jobs and offer safe
+resume or restart. Do not automatically repeat paid API calls without
+checking which stages already completed.
+
+M. The workflow is fixed rather than task-adaptive
+
+The current run() has a mostly fixed sequence: framing, optional
+research, drafts, optional critique, synthesis, and optional score/fix
+passes.
+
+Upgrade: Let a task planner select necessary stages. Simple questions
+should not trigger expensive invention, debate, and experimentation.
+Difficult design tasks should receive broader exploration and testing.
+
+N. The build-spec mode is a special prompt chain inside the same function
+
+The current buildSpec() creates an outline, contract, sections, and
+limited auditing. It is useful, but tightly coupled to the general
+workflow.
+
+Upgrade: Move it into a separate document/specification workflow that
+consumes the same task blueprint, evidence, candidates, decisions, and
+acceptance criteria. Replace the current weak coverage check with a
+traceability matrix that maps every user constraint, acceptance test,
+API route, database entity, and required project file to an explicit
+section or implementation item. Validate the matrix structurally; do
+not treat a word appearing somewhere in the document as proof that a
+requirement is implemented. Add a final cross-section consistency pass
+for names, paths, schemas, statuses, routes, and dependencies. Separate
+specification generation from writing executable project files; generate
+code incrementally, then run tests, rather than trying to produce a
+large application as one parallel text-generation job.
+
+O. The current evaluation is not fully independent
+
+The current scoring asks the same pool of participating models to score
+the final answer. It uses a simple average and may not verify claims
+against external evidence or actual tests.
+
+Upgrade: Use an independent evaluator role, blind candidate ordering,
+task-specific rubrics, evidence checks, test results, and a record of
+disagreements. Scores must not be presented as objective measurements
+unless the rubric and evidence justify them.
+
+P. Local persistence is minimal
+
+The current file stores provider rows and language in local storage. It
+does not store a full session history, research library, experiment
+records, or structured decisions.
+
+Upgrade: Use SQLite in the local backend for durable project data. Keep
+only non-sensitive UI preferences in browser storage where appropriate.
+
+Q. The current output renderer is basic
+
+The md() helper supports a small subset of Markdown and uses HTML
+rendering.
+
+Upgrade: Use a safe Markdown renderer with raw HTML disabled or
+sanitized. Keep source URLs clickable and preserve citations. Avoid
+injecting untrusted model output into the DOM.
+
+R. Cost tracking is missing
+
+The current code does not maintain reliable token or cost records.
+
+Upgrade: Record provider usage metadata when returned. Estimate only
+when actual usage is unavailable, and label estimates. Keep model
+pricing in a separately maintained configuration with an effective date.
+Never invent costs.
+
+S. No systematic test suite
+
+The current file has no visible automated tests.
+
+Upgrade: Add unit, integration, provider-mock, workflow, security,
+cancellation, persistence, and acceptance tests.
+
+------------------------------------------------------------------------
+
+2. A-to-Z upgrade specification
+
+Each letter below describes what must be added or changed in the current
+application, what belongs inside the module, and how it should work.
+
+A — Advanced task understanding
+
+Current state: The existing run() creates a compact task frame with
+goal, success checks, constraints, and questions. This is a useful
+starting point.
+
+Add: - Objective and outcome extraction. - Explicit constraint
+extraction. - Success criteria and measurable acceptance tests. -
+Ambiguity and missing-information detection. - Task type
+classification. - Difficulty and risk assessment. - Required evidence
+identification. - Required tools and capabilities identification. -
+Output format and language detection. - Assumption register.
+
+How: 1. Receive the user’s raw task. 2. Ask a strong task-analysis model
+to produce a validated task blueprint. 3. Preserve exact user
+constraints and distinguish inferred assumptions. 4. Identify questions
+whose answers would materially change the solution. 5. Ask only
+essential clarifying questions; otherwise proceed with disclosed
+assumptions. 6. Save the blueprint as the immutable root context for the
+job.
+
+Required output fields: - task_id - objective - task_type -
+constraints[] - success_criteria[] - assumptions[] - unknowns[] -
+required_capabilities[] - risk_level - output_format - language
+
+Acceptance test: Give Council a vague, multi-constraint task. It must
+identify the objective, constraints, unknowns, and measurable completion
+conditions without inventing missing facts.
+
+B — Brainstorming and divergent thinking
+
+Current state: Independent drafts exist, but the fixed role list does
+not guarantee genuinely different exploration strategies.
+
+Add: - Independent idea generation. - Different exploration lenses. -
+Conventional and unconventional approaches. - Constraint inversion. -
+Simplification and decomposition approaches. - Cross-domain analogies. -
+Idea recombination. - Duplicate clustering. - Candidate diversity
+measurement.
+
+How: 1. Generate several distinct exploration instructions. 2. Send them
+independently to selected models. 3. Avoid showing initial drafts to
+other agents until independent drafts are collected. 4. Normalize ideas
+into candidate records. 5. Cluster near-duplicates. 6. Preserve unusual
+candidates until they have been evaluated.
+
+Required exploration lenses: practical, low-cost, high-performance,
+first-principles, unconventional, cross-disciplinary, simplified,
+risk-reducing. Diversity must be judged by materially different
+mechanisms and assumptions, not by different wording. Where available,
+use different model/provider families and distinct prompts. Repeated
+calls to the same model are additional attempts, not independent
+multi-agent confirmation.
+
+Acceptance test: For a task with multiple plausible approaches, the
+system must produce materially different methods rather than ten
+paraphrases of one method.
+
+C — Council intelligence and role management
+
+Current state: A static ROLES array assigns one role per successful
+provider in pool order.
+
+Add: - Dynamic task-specific roles. - Role capability requirements. -
+Model-to-role assignment. - Multiple models per critical role. - Role
+reassignment after failure. - Custom role definitions. - Role-specific
+output schemas. - Independent evaluator assignment. - Role and model
+performance records.
+
+How: 1. Read the task blueprint. 2. Decide which responsibilities are
+needed. 3. Determine the required capabilities for each responsibility.
+4. Match available models to roles. 5. Assign stable role IDs
+independent of provider ordering. 6. Keep roles active when a model
+fails and assign a replacement if possible.
+
+Suggested roles: strategist, domain expert, researcher, inventor,
+skeptic, implementer, risk auditor, efficiency analyst, fact-checker,
+evaluator, synthesizer.
+
+Acceptance test: Disable one model and verify that the remaining agents
+keep their intended responsibilities rather than shifting into unrelated
+roles. When configured models are highly similar or belong to the same
+underlying model family, the interface must disclose that the resulting
+views may be correlated rather than claiming full independence.
+
+D — Deep task decomposition
+
+Current state: The current workflow does not create a persistent
+dependency-aware subtask graph.
+
+Add: - Automatic subtask generation. - Parent-child relationships. -
+Dependencies. - Parallelizable task detection. - Priority and
+criticality. - Subtask success criteria. - Subtask ownership. -
+Integration stage. - Dependency failure handling.
+
+How: 1. Analyze the root objective. 2. Split it into independently
+answerable subtasks. 3. Record which subtasks depend on others. 4.
+Schedule independent subtasks concurrently. 5. Wait for prerequisites
+before dependent subtasks. 6. Merge results and check that the original
+objective remains satisfied.
+
+Required record: subtask_id, parent_task_id, description,
+dependencies[], assigned_roles[], status, acceptance_criteria[],
+result_ref.
+
+Acceptance test: A complex design task must be divided into sensible
+components, with independent research running concurrently and dependent
+integration happening afterward.
+
+E — Evidence-based research
+
+Current state: Search is attempted through provider-specific request
+options, but research results are not stored in a robust evidence
+library.
+
+Add: - Research planning. - Query generation. - Provider-native search
+adapters. - Multiple independent queries. - Source metadata. - Source
+excerpts. - Publication and retrieval dates. - Duplicate detection. -
+Source relevance assessment. - Research gaps. - Source-to-claim mapping.
+
+How: 1. Identify factual questions and research gaps. 2. Generate
+targeted search queries. 3. Use available provider search tools or
+explicitly configured search services. 4. Normalize returned sources
+into a common format. 5. Store source URL, title, publisher, dates,
+excerpts, and retrieval metadata. 6. Deduplicate sources. 7. Link
+important claims to the sources that support them. 8. Mark unsupported
+claims as unverified.
+
+Important: Search availability and request formats differ by provider
+and model. The adapter must verify current provider documentation and
+capability support. A failed search must not be represented as
+successful research.
+
+Acceptance test: A research task must produce traceable sources,
+identify missing evidence, and distinguish retrieved facts from model
+memory.
+
+F — Fact-checking and contradiction detection
+
+Add: - Claim extraction. - Claim classification. - Claim-source
+mapping. - Contradictory evidence detection. - Source independence
+checks. - Date and version checks. - Unsupported claim flags. -
+Confidence rationale. - Unresolved claims.
+
+How: 1. Extract important factual claims from candidate solutions. 2.
+Find supporting and contradicting evidence. 3. Check whether sources are
+independent or repeat the same original source. 4. Check whether dates
+or versions matter. 5. Record support status: supported, contradicted,
+partially supported, or unverified. 6. Send unresolved claims for
+additional research when worthwhile.
+
+Acceptance test: Give Council two conflicting factual claims. It must
+identify the conflict and show the evidence rather than arbitrarily
+choosing the more confident-sounding claim.
+
+G — Generative invention engine
+
+Current state: The Innovator role can suggest non-obvious ideas, but
+there is no dedicated structured invention process.
+
+Add: - First-principles exploration. - Cross-domain analogy. -
+Constraint transformation. - Alternative architectures. - Idea
+recombination. - Novelty comparison. - Feasibility screening. -
+Prior-art research where relevant. - Invention portfolio.
+
+How: 1. Identify the mechanism or assumption behind common approaches.
+2. Ask agents to remove, invert, simplify, or replace those assumptions.
+3. Generate combinations of promising methods. 4. Compare candidates
+with known solutions and research. 5. Evaluate usefulness, feasibility,
+risks, and novelty evidence. 6. Label an idea as a hypothesis until
+tested.
+
+Required candidate fields: idea_id, principle, method,
+difference_from_known_approaches, feasibility, risks, evidence,
+tests_needed, novelty_status.
+
+Acceptance test: For an invention task, Council must distinguish a
+genuinely different proposed mechanism from a simple rewording and must
+not claim world-first novelty without adequate prior-art investigation.
+
+H — Hypothesis and experimentation engine
+
+Add: - Testable hypothesis generation. - Experiment design. - Expected
+outcomes. - Metrics. - Calculation tools. - Simulation planning. -
+Test-case generation. - Experiment execution. - Result storage. -
+Reproducibility records. - Failure analysis.
+
+How: 1. Convert important solution claims into testable hypotheses. 2.
+Define input, method, expected outcome, metric, and pass/fail condition.
+3. Select a suitable tool. 4. Execute automatically when the tool and
+workspace are already within the user's scoped permissions; otherwise
+request approval. 5. Store inputs, tool version, outputs, logs, and
+result. 6. Compare actual results with expected results. 7. Feed failures
+back into the improvement engine.
+
+Safety: Do not run arbitrary generated code with unrestricted
+filesystem, network, credential, or process access. Use isolated workers
+or containers with explicit resource and permission limits. Browser
+Workers are not a substitute for a strong operating-system sandbox.
+
+Acceptance test: A proposed calculation or code solution must be tested
+and the actual result must be recorded. A model’s claim that it tested
+something is not enough.
+
+I — Iterative improvement and self-correction
+
+Current state: Deep mode includes a limited score-and-fix loop.
+
+Add: - Candidate-specific weaknesses. - Measurable improvement
+objectives. - Revision history. - Regression tests. - Improvement
+comparison. - Stopping criteria. - Resource-aware iteration. -
+Preservation of competing candidates.
+
+How: 1. Evaluate current candidates. 2. Identify the highest-impact
+weaknesses. 3. Generate targeted revisions. 4. Re-run relevant tests. 5.
+Compare the revision with its parent. 6. Keep it only if it improves
+meaningful criteria without creating unacceptable regressions. 7. Stop
+when the quality gate passes, improvement plateaus, or resource limits
+are reached.
+
+Default limits: Start with a small number of improvement cycles, such as
+three, and allow a higher configured maximum for difficult tasks. Never
+run indefinitely.
+
+Acceptance test: Each accepted iteration must show what changed and
+which measurable criterion improved. Rephrasing alone does not count as
+improvement.
+
+J — Independent judgment and evaluation
+
+Current state: Deep mode asks participating models to score the final
+response and averages their scores.
+
+Add: - Independent evaluator role. - Blind candidate ordering. -
+Task-specific weighted rubrics. - Evidence-aware scoring. - Test-result
+integration. - Minority opinion retention. - Score rationale. -
+Evaluator disagreement reporting. - Acceptance thresholds.
+
+How: 1. Derive evaluation criteria from the task blueprint. 2. Assign
+weights based on task type. 3. Use evaluators that did not generate the candidate when sufficient
+capacity exists; prefer a different model/provider family where
+available. 4. Present candidates in randomized order without model
+identity where practical. 5. Ask independent evaluators to score each
+criterion and explain the score. 6. Incorporate actual experiment and
+verification results. 7. Compare evaluator disagreement. 8. If evaluators
+are not genuinely independent, label the limitation. 9. Select the best
+supported candidate, not the most popular one.
+
+Default rubric examples: correctness, completeness, feasibility,
+effectiveness, innovation, efficiency, safety. Weights must be
+task-specific.
+
+Acceptance test: A minority candidate with stronger evidence and test
+results must be able to defeat a majority preference.
+
+K — Knowledge and context management
+
+Add: - Root task context. - Subtask context. - Research library. -
+Verified claims. - Assumptions. - Candidate solutions. - Decision
+records. - Experiment results. - Rejected approaches. - Context
+summaries. - Reference links between records.
+
+How: 1. Store project information as structured records. 2. Give each
+agent only the relevant context for its responsibility. 3. Keep a
+compact project summary for long-running work. 4. Preserve source
+references and exact constraints. 5. Update the summary after important
+decisions. 6. Never replace the original task or evidence with an
+untraceable AI summary.
+
+Acceptance test: A long project must retain its original constraints and
+important decisions after many stages without repeatedly sending the
+entire history to every model.
+
+L — Learning from failures
+
+Add: - Failed approach records. - Failed experiment records. -
+Root-cause analysis. - Repeated failure detection. - Successful method
+records. - Project-level lessons. - Failure-based planning adjustments.
+
+How: 1. Record what was attempted. 2. Record the observed failure. 3.
+Distinguish confirmed cause from suspected cause. 4. Record which
+assumptions were wrong. 5. Prevent identical failed approaches from
+being repeated without a reason. 6. Reuse lessons within the current
+project.
+
+This is project-level learning, not automatic permanent training of
+external AI models.
+
+Acceptance test: If an approach fails due to a known constraint, the
+next proposal must account for that failure.
+
+M — Multi-agent debate and adversarial reasoning
+
+Current state: The application has a cross-critique stage, which should
+be retained and expanded.
+
+Add: - Blind initial drafts. - Candidate-specific challenger. -
+Candidate defender. - Evidence challenger. - Rebuttal. - Minority
+report. - Debate rounds. - Dispute resolution. - Debate stopping rules.
+
+How: 1. Collect independent drafts before revealing them to other
+agents. 2. Assign challengers to identify the strongest weaknesses. 3.
+Ask defenders to respond with evidence or revise the proposal. 4.
+Research disputed factual claims. 5. Preserve unresolved objections. 6.
+Stop when no meaningful new objection appears or the round limit is
+reached.
+
+Acceptance test: Debate must identify substantive disagreements and
+their evidence. It must not become repetitive role-play or force
+consensus.
+
+N — Novelty detection and alternative discovery
+
+Add: - Similarity comparison between ideas. - Duplicate clustering. -
+Assumption identification. - Alternative-path generation. -
+Existing-solution comparison. - Unexplored-direction tracking. - Novelty
+evidence.
+
+How: 1. Compare candidate descriptions and mechanisms. 2. Cluster
+near-duplicates. 3. Identify shared assumptions. 4. Generate
+alternatives that change those assumptions. 5. Compare against relevant
+existing research. 6. Keep novelty as a qualified assessment, not a
+proof.
+
+Acceptance test: If most candidates are variants of one approach,
+Council must identify that convergence and deliberately explore another
+direction.
+
+O — Orchestration and intelligent scheduling
+
+Current state: The current code uses Promise.all and a fixed stage
+order.
+
+Add: - Central job manager. - Dependency-aware scheduler. - Per-provider
+concurrency limits. - Global concurrency limits. - Request queue. -
+Timeouts. - Retry policy. - Cancellation. - Recovery. - Stage
+journaling. - Resource allocation. - Progress events.
+
+How: 1. Create a persistent job. 2. Create the task and stage graph. 3.
+Schedule ready stages. 4. Run independent work in parallel within
+configured limits. 5. Wait for dependencies. 6. Persist each stage
+result before scheduling dependent work. 7. Handle provider failures
+without losing completed work. 8. Publish progress events to the
+frontend. 9. Stop safely on cancellation or budget exhaustion.
+
+Acceptance test: A failed model must not erase completed work or stop
+unrelated tasks. A cancelled job must not continue scheduling new paid
+requests.
+
+P — Provider and model management
+
+Current state: Provider presets and request branching are inside the
+HTML file.
+
+Add: - Separate provider adapters. - Common request format. - Common
+response format. - Model capability registry. - Model ID validation. -
+Connection tests. - Provider-specific error mapping. - Tool support
+detection. - Usage metadata extraction. - Custom compatible endpoint
+support. - Provider health status.
+
+How: 1. Define a common internal model request. 2. Implement one adapter
+per provider. 3. Normalize text, tool calls, usage, finish reason, and
+errors. 4. Keep model IDs configurable. 5. Track capabilities per model
+and endpoint. 6. Do not assume OpenAI-compatible endpoints have
+identical behavior. 7. Test every provider adapter with mocked responses
+and a manual live connection test.
+
+Acceptance test: Switching providers must not require rewriting the
+intelligence engine.
+
+Q — Quality assurance and completion gates
+
+Add: - Requirement checklist. - Claim verification status. - Test
+status. - Contradiction status. - Safety and risk checks. - Output
+validation. - Unresolved issue list. - Final acceptance gate.
+
+How: 1. Re-read the original task blueprint. 2. Check every success
+criterion. 3. Check every hard constraint. 4. Check important claims and
+sources. 5. Check required experiments and tests. 6. Identify unresolved
+risks. 7. Mark the job complete only when the completion policy is
+satisfied. 8. If something cannot be verified, disclose it.
+
+Acceptance test: Council must not label an answer fully verified when a
+required test failed or an essential requirement remains unaddressed.
+
+R — Reasoning transparency and decision records
+
+Add: - Decision summaries. - Key assumptions. - Evidence references. -
+Candidate comparisons. - Rejected alternatives. - Evaluation results. -
+Uncertainty. - Decision history.
+
+How: Ask agents for concise, auditable explanations of important
+decisions rather than attempting to collect hidden internal reasoning
+transcripts. Store claims, evidence, assumptions, and decision
+summaries.
+
+Acceptance test: The user can understand why the selected solution was
+chosen and what important alternatives were rejected.
+
+S — Smart resource and stopping management
+
+Add: - Per-job budget. - Per-provider budget. - Token tracking. -
+Estimated cost. - Actual usage cost where provider data allows. -
+Maximum runtime. - Maximum rounds. - Maximum improvement cycles. -
+Concurrency limits. - Adaptive resource allocation. - Emergency stop.
+
+How: 1. Estimate task complexity and likely cost. 2. Set hard budget and
+execution limits. 3. Allocate more work to high-value subtasks. 4. Avoid
+repeating equivalent calls. 5. Stop when quality is sufficient or limits
+are reached. 6. Record actual usage and distinguish it from estimates.
+
+Acceptance test: A task cannot exceed its configured budget through
+uncontrolled retries or recursive loops.
+
+T — Tools and execution capabilities
+
+Add: - Calculator. - Structured data processing. - Statistical tools. -
+Code generation. - Code testing. - File parsing. - Image understanding
+through capable models. - Simulation adapters. - Research tools. -
+Export and transformation tools.
+
+How: Every tool must have: - A documented input schema. - A documented
+output schema. - Permission requirements. - Resource limits. -
+Timeout. - Error handling. - Execution log. - Result validation.
+
+Use the backend for controlled local tools. Use external services only
+when configured and enabled by the user. Allow routine actions within a
+standing scoped permission to run without repeated prompts. Require
+explicit approval for actions outside that scope, especially destructive
+or irreversible changes and external side effects.
+
+Tool execution loop:
+1. Map the task or subtask to a registered tool with the required capability.
+2. Validate the tool input against its schema and check the job's standing permission scope.
+3. If the action is outside the approved scope or has a consequential side effect, request approval before execution.
+4. Execute only through the registered adapter with time, resource, and output limits.
+5. Record the tool version, bounded input summary, actual output, logs/reference, and execution status.
+6. Compare the actual result with the expected result and validate it independently where practical.
+7. Feed failures, unexpected results, and newly discovered constraints back into the Council improvement loop.
+
+Acceptance test: Tool results must be recorded as actual tool outputs,
+not AI-generated descriptions of imagined execution.
+
+U — User control and customization
+
+Current state: The existing UI offers provider rows, depth, output mode,
+language, and run controls.
+
+Add: - Automatic (Scoped Autonomous), Guided, and Manual modes. - Model selection. - Role
+configuration. - Council presets. - Task-specific depth. - Budget
+settings. - Autonomy scope and approval settings. - Stop and pause
+controls. - Stage visibility. - Output preferences. - Session controls.
+
+How: Provide sensible defaults. Automatic mode should run routine
+research, analysis, calculations, and sandboxed tests inside pre-approved
+limits. Guided mode asks before consequential actions. Manual mode lets
+the user choose stages, models, and tool calls. Every mode must respect
+hard budgets, workspace boundaries, and permission scopes.
+
+Acceptance test: A user can run a task with defaults, inspect the work,
+stop it, and change settings without editing code.
+
+V — Verification and validation
+
+Add: - Independent calculations. - Code tests. - Test-case generation. -
+Edge-case tests. - Cross-source verification. - Version checks. -
+Constraint validation. - Simulation comparison. - Reproducibility
+records.
+
+How: Select a verification method that matches the task: - Mathematics:
+independent calculation. - Software: execute tests and inspect
+failures. - Research: verify claims against sources. - Engineering:
+assess relevant constraints and validated simulations. - Business: test
+assumptions against available evidence and scenarios. - Creative work:
+evaluate against the requested creative criteria.
+
+Do not treat one AI agreeing with another as independent verification.
+
+Acceptance test: The final report distinguishes passed tests, failed
+tests, and untested assumptions.
+
+W — Workspace and session management
+
+Current state: The current file has no complete session library.
+
+Add: - Persistent sessions. - Session search. - Reopen. - Duplicate. -
+Rename. - Delete. - Resume interrupted work. - Research history. -
+Candidate history. - Experiment history. - Decision history. - Session
+export.
+
+How: Use SQLite for persistent records. Each session should include a
+task ID, creation and update times, selected models, execution mode, job
+status, stage records, final output, and usage records.
+
+Acceptance test: Restarting the local application must not erase
+completed sessions. Interrupted jobs must be recoverable or clearly
+marked as interrupted.
+
+X — eXport and interoperability
+
+Current state: The existing application can copy the answer, copy
+handoff JSON, and download a Markdown file.
+
+Add: - Markdown export. - JSON session export. - HTML export. - PDF
+export. - Plain text export. - Source bibliography. - Experiment
+report. - Decision report. - Complete session archive. - Import and
+validation.
+
+How: Allow export of the final answer alone, answer with sources, or the
+full project record. Preserve source URLs, dates, assumptions, tests,
+and status. Validate imported data before storing it.
+
+Acceptance test: Export and re-import a session without losing its
+important structure or source references.
+
+Y — Your final answer and synthesis engine
+
+Current state: A lead model synthesizes the compact blueprint into
+prose.
+
+Add: - Candidate comparison. - Evidence integration. - Experiment
+integration. - Contradiction resolution. - Requirement coverage. -
+Minority opinion handling. - Task-specific output templates. - Final
+quality review. - Uncertainty disclosure. - Practical next steps.
+
+How: 1. Gather the best supported candidate components. 2. Remove
+duplicate content. 3. Resolve contradictions using evidence and tests.
+4. Preserve useful disagreements. 5. Check every original requirement.
+6. Produce a coherent answer suited to the task. 7. Include limitations
+and remaining uncertainties.
+
+Do not simply concatenate model answers. The synthesizer must create a
+coherent result from validated project records.
+
+Acceptance test: The final answer is useful, internally consistent,
+traceable, and aligned with the user’s original task.
+
+Z — Zero public hosting, capability-first local architecture
+
+Current state: The application is entirely browser-side, including
+provider secrets and orchestration.
+
+New architecture: A local frontend and local backend, with external AI
+providers accessed through the backend. The reason for local hosting is
+simple operation, reliable orchestration, persistent jobs, and controlled
+tools—not a promise of complete privacy or offline operation.
+
+Add: - Local Node.js application. - Local API routes. - Simple local
+provider configuration. - SQLite database. - Local job scheduler. -
+Live progress events. - Request validation. - Basic loopback access
+protection. - Safe logs. - Backup and restore for project data.
+
+How: 1. Bind to 127.0.0.1 by default. 2. Do not expose the service to the
+public internet. 3. Use same-origin requests and basic Host/Origin and
+anti-CSRF protection for state-changing routes. 4. Keep provider keys
+out of frontend persistent storage and browser responses. 5. Keep keys
+out of logs and user exports. 6. Validate requests and tool inputs. 7.
+Add per-provider key removal and a Forget All Keys function that clears
+all configured provider credentials. 8. Provide session deletion for
+normal workspace management. 9. Keep database backups under the user's control.
+10. State plainly that local configuration is not encrypted.
+
+Simple provider-key storage for the personal edition:
+- Store configured provider keys in data/providers.local.json, read only
+  by the local backend. This is plaintext on disk by deliberate product
+  choice; do not pretend it is encrypted.
+- Apply restrictive local file permissions where the operating system
+  supports them. Keep the file in .gitignore and never put it in a
+  session export, generated project archive, log, or diagnostics bundle.
+- Store only an opaque secret_reference in SQLite provider_profiles.
+- The frontend receives only a configured/not-configured indicator, never
+  the stored key value. The key-entry field is cleared after save.
+- Do not make OS keychain integration, password unlock, encryption-at-rest,
+  or re-entering keys after every restart a release requirement. These
+  may be optional future enhancements, not blockers for the core engine.
+- Warn that other software or users with access to the same operating
+  system account may be able to read the local key file.
+
+Basic local API protection:
+- Bind to 127.0.0.1 by default and validate the expected Host and port.
+- Allow the exact local frontend Origin for browser mutation routes.
+- Use a per-launch local request token or equivalent anti-CSRF control.
+- Do not use wildcard CORS or bind to 0.0.0.0 by default.
+- Apply request-size limits, rate limits, schema validation, safe error
+  responses, and security headers.
+- Protect against cross-site requests and DNS-rebinding-style abuse.
+  Do not build a full account or enterprise authentication system.
+
+Tool and network safeguards:
+- Prefer provider-native search. Only fetch URLs from the backend when
+  required. If fetching, allow normal web schemes, reject file:/data:/
+  and unsafe schemes, block loopback/private/link-local destinations,
+  and re-check redirect targets and resolved addresses.
+- Uploaded/imported files need size limits, safe filenames, schema
+  validation, and path-traversal protection. Never execute imported
+  files automatically.
+- Code execution must not be enabled until a real restricted
+  operating-system sandbox and resource limits have been verified.
+- Display the configured provider destinations for each job. Routine
+  AI calls to providers the user has configured do not require repeated
+  per-job consent prompts.
+- Record tool actions and approvals. Do not allow a model to grant itself
+  new permissions or expand its workspace/network scope.
+
+This is a practical personal-use architecture. It is not offline, does
+not encrypt the local provider-key file, does not prevent configured
+external providers from receiving task content, and does not protect
+against malware or other software running as the same local user.
+------------------------------------------------------------------------
+
+2.1 The COUNCIL intelligence loop — the heart of the engine
+
+The orchestrator must implement an adaptive intelligence loop rather than a fixed sequence of model calls. The loop is the concrete operating form of the COUNCIL mission.
+
+Stage 1 — Frame the task
+- Build the task blueprint, hard constraints, success criteria, risk level, and unknowns.
+- Determine what evidence, tools, expertise, and permissions are needed.
+- Identify which assumptions should be challenged before committing to a direction.
+
+Stage 2 — Map the solution space
+- Generate several distinct approach families, not just multiple phrasings of one approach.
+- Include conventional best practice as a baseline, then explore alternatives that change the mechanism, sequence, resource model, architecture, assumptions, or constraints.
+- Use task-relevant lenses such as first principles, simplification, automation, low-resource, high-performance, risk reduction, cross-disciplinary analogy, inversion, and combination.
+- Record which areas have been explored and which potentially valuable areas remain unexplored.
+
+Stage 3 — Generate independent candidates
+- Give agents clear, distinct responsibilities and exploration instructions.
+- Collect initial proposals independently where practical.
+- Normalize each proposal into a candidate record with its mechanism, assumptions, expected benefits, limitations, risks, and tests needed.
+- Cluster duplicates without discarding a genuinely different idea merely because it is unusual.
+
+Stage 4 — Expand and recombine
+- Ask whether strong elements from different candidates can be combined.
+- Explore at least one materially different direction when the candidate pool is too homogeneous and the task justifies further exploration.
+- Keep original candidates so a combination does not erase a potentially stronger independent approach.
+
+Stage 5 — Research and challenge
+- Research claims that could change the decision.
+- Assign skeptical agents to identify failure modes, hidden assumptions, counterexamples, security issues, and implementation barriers.
+- Let defenders respond with evidence or revisions, not rhetoric.
+- Preserve unresolved objections and minority reports.
+
+Stage 6 — Test the strongest candidates
+- Convert critical claims into hypotheses and explicit tests.
+- Use suitable calculations, code tests, simulations, prototypes, source checks, or other tools.
+- Run only authorized and bounded actions.
+- Record actual inputs, outputs, tool versions where relevant, and results.
+
+Stage 7 — Improve and compare
+- Identify each finalist’s highest-impact weaknesses.
+- Generate targeted improvements and combinations.
+- Re-test changed components and run regression checks.
+- Compare versions against the same task-specific rubric.
+
+Stage 8 — Select and verify
+- Use independent evaluators and evidence-aware criteria.
+- Prefer the strongest supported candidate, not the loudest agent or largest vote.
+- Check all original requirements and hard constraints.
+- Do not mark a candidate verified when required checks have not been performed or have failed.
+
+Stage 9 — Deliver and learn within the project
+- Explain the selected approach, why it was selected, and which alternatives were considered.
+- Present steps, resources, risks, evidence, verification status, and remaining uncertainty.
+- Save useful lessons and failed approaches within the project so they inform later work.
+
+Adaptive loop rules
+- Not every task needs every stage. A simple factual question may need a concise evidence check; a complex invention or engineering task may need broad exploration and experiments.
+- The planner must justify skipped stages and allocate effort according to expected value.
+- New evidence may send the job back to an earlier stage.
+- A job must stop on user cancellation, permission boundaries, hard budgets, or safety limits.
+- “Maximum exploration” means broader but bounded exploration, never infinite recursion or uncontrolled tool use.
+
+2.2 Candidate portfolio and solution-space map
+
+The user should be able to see that COUNCIL explored alternatives, not merely receive a final answer. Maintain a solution-space map containing:
+
+- Candidate and approach-family IDs.
+- Exploration lens and originating role.
+- Core mechanism and key assumptions.
+- Relationships such as alternative-to, combination-of, refinement-of, or rejected-because.
+- Evidence and experiment status.
+- Strengths, weaknesses, risks, and unresolved questions.
+- Evaluation scores and reasons for selection or rejection.
+- Unexplored directions and reasons they were not pursued.
+
+The map should help reveal premature convergence, duplicate ideas, useful combinations, and promising minority candidates. It is a working model of the explored solution space, not a claim that the entire space has been exhaustively searched.
+
+2.3 Mission-level performance measures
+
+Measure whether COUNCIL is becoming a better intelligence and innovation engine. Track, where meaningful:
+
+- Approach diversity: proportion of materially distinct approach families in the candidate pool.
+- Constraint coverage: whether hard constraints and success criteria are addressed.
+- Evidence coverage: proportion of important factual claims with suitable supporting evidence or explicit unverified status.
+- Test coverage: proportion of testable critical claims that receive a suitable test.
+- Improvement gain: measurable change between candidate versions on the same rubric.
+- Robustness: performance under edge cases, failure scenarios, and adversarial review.
+- Feasibility: whether the recommended approach can realistically be implemented with the available resources.
+- Novelty qualification: how the idea differs from known approaches and how thoroughly that comparison was checked.
+- Efficiency: solution quality relative to time, model calls, tokens, tool usage, and cost.
+- User outcome: whether the delivered result actually satisfies the user’s stated objective.
+
+Weights must change with the task. For example, correctness and safety dominate a high-risk technical task; novelty may matter more in an invention task; speed and clarity may matter more in a simple request. Do not optimize a single universal score. Keep the component scores and evaluator explanations visible.
+
+2.4 Repeatable benchmark and regression suite
+
+Create a small, versioned benchmark set of representative personal-use tasks across research, planning, coding, analysis, troubleshooting, design, and invention. Each benchmark task must include its input, hard constraints, success criteria, permitted tools, evaluation rubric, and known limitations. Keep a held-out set so Council is not tuned only to examples it has already seen.
+
+Where feasible, compare the same task under controlled conditions against: (1) the strongest configured single-model baseline, (2) a conventional/manual baseline or reference solution where one is available, and (3) the previous Council version. Use the same task inputs and equivalent resource limits. Record model/provider versions, prompt/configuration version, tools used, runtime, token usage, cost, test results, and evaluator notes.
+
+Use blind evaluation where practical, but do not treat model scores as ground truth. For important benchmark tasks, combine reproducible tests or external evidence with independent evaluation and, where practical, human review. Report uncertainty and sample size. Do not claim that Council is better than humans or other systems from a small or cherry-picked set. Use benchmark results to detect regressions and show whether changes improve outcomes relative to their added cost and latency.
+
+------------------------------------------------------------------------
+
+3. Recommended backend and frontend architecture
+
+3.1 Architecture overview
+
+Frontend - HTML, CSS, JavaScript. - Task entry and settings. - Council
+dashboard. - Live stage progress. - Candidate comparison. - Debate and
+research views. - Final answer and export. Serve the frontend from the
+local backend on one fixed loopback origin so the browser UI and API are
+same-origin. Do not instruct users to open index.html directly with a
+file:// URL.
+
+Local backend - API routes. - Local application access protection. - Mission engine and adaptive planner. - Solution-space explorer. - Orchestrator and task scheduler. - Provider gateway. - Research adapters. - Debate and adversarial review engine. - Experiment manager. - Independent evaluation and quality gates. - Local storage services. - Usage accounting.
+
+External services - AI providers. - Search providers or provider-native
+search tools. - Optional external services explicitly configured by the
+user.
+
+Local persistence - SQLite for sessions, jobs, candidates, sources,
+decisions, experiments, and usage. - Plaintext runtime provider
+configuration in data/providers.local.json, excluded from source control
+and user exports. - Project-data backups stored locally.
+
+3.2 Suggested technology choices
+
+Use a maintained Node.js LTS release available at implementation time.
+Pin exact dependency versions in package-lock.json.
+
+Recommended starting stack: - Node.js: current supported LTS. - Fastify:
+local HTTP API. - SQLite: persistent local database. - A maintained
+SQLite driver. - Server-Sent Events (SSE): live progress updates. - JSON
+Schema: request and stage validation. - Node.js test runner: automated
+tests. - Worker Threads or a separate restricted execution environment
+for CPU-intensive work.
+
+Do not add Redis, Kubernetes, cloud hosting, multi-user identity
+infrastructure, or a complex distributed queue for the initial personal
+edition.
+
+Do not assume Worker Threads are a security sandbox. Any untrusted
+generated code requires stronger isolation and strict permissions.
+
+3.3 Proposed project structure
+
+    council/
+      frontend/
+        index.html
+        css/
+          main.css
+          dashboard.css
+          themes.css
+        js/
+          app.js
+          api-client.js
+          state.js
+          dashboard.js
+          progress.js
+          debate-view.js
+          results.js
+          history.js
+
+      backend/
+        server.js
+        routes/
+          jobs.js
+          providers.js
+          settings.js
+          sessions.js
+          events.js
+          approvals.js
+          exports.js
+
+        security/
+          local-access.js
+          secrets.js
+          validation.js
+          request-protection.js
+          input-trust.js
+          permissions.js
+
+        mission/
+          mission-contract.js
+          intelligence-loop.js
+          mission-metrics.js
+          solution-space-map.js
+
+        engine/
+          orchestrator.js
+          adaptive-planner.js
+          scheduler.js
+          task-analyzer.js
+          decomposition.js
+          stopping-rules.js
+
+        intelligence/
+          solution-space-explorer.js
+          candidate-portfolio.js
+          recombination.js
+          brainstorming.js
+          invention.js
+          debate.js
+          improvement.js
+          evaluator.js
+          synthesis.js
+          knowledge-manager.js
+
+        providers/
+          provider-manager.js
+          openai.js
+          anthropic.js
+          gemini.js
+          openrouter.js
+          custom-openai-compatible.js
+
+        research/
+          research-planner.js
+          search-adapters.js
+          source-manager.js
+          url-safety.js
+          fact-checker.js
+
+        experiments/
+          hypothesis.js
+          test-planner.js
+          experiment-manager.js
+
+        tools/
+          calculator.js
+          data-analysis.js
+          file-parser.js
+          code-runner.js
+          sandbox-manager.js
+          tool-registry.js
+
+        verification/
+          requirements.js
+          claims.js
+          final-gate.js
+
+        storage/
+          database.js
+          jobs.js
+          sessions.js
+          sources.js
+          candidates.js
+          experiments.js
+          usage.js
+          events.js
+          approvals.js
+          provider-profiles.js
+          tool-runs.js
+          migrations/
+            001_initial.sql
+            002_exploration_and_verification.sql
+            003_events_tools_and_approvals.sql
+
+      shared/
+        schemas/
+          task.schema.json
+          job.schema.json
+          stage.schema.json
+          candidate.schema.json
+          source.schema.json
+          claim.schema.json
+          experiment.schema.json
+          evaluation.schema.json
+          decision.schema.json
+          event.schema.json
+          provider-config.schema.json
+          tool-run.schema.json
+          approval.schema.json
+          exploration-run.schema.json
+          candidate-relationship.schema.json
+          requirement-coverage.schema.json
+
+      data/
+        council.sqlite (runtime-generated)
+        providers.local.json (runtime-generated, plaintext, git-ignored)
+        backups/ (runtime project-data backups)
+        artifacts/ (bounded tool and generated-file outputs)
+
+      tests/
+        unit/
+        integration/
+        providers/
+        workflows/
+        security/
+
+      .env.example
+      .gitignore (exclude real .env files, data/providers.local.json,
+                  node_modules, local SQLite data, backups, logs, and
+                  generated artifacts)
+      package.json
+      package-lock.json
+      README.md
+
+The exact structure may be refined during implementation, but
+responsibilities must remain separated.
+
+------------------------------------------------------------------------
+
+4. Required database records
+
+Use migrations and explicit schemas. Do not store the entire application
+state as one giant JSON blob. Define primary keys, foreign keys, uniqueness
+rules, indexes for job/session lookups, created/updated timestamps, and
+transaction boundaries in the SQL migrations. Enable SQLite foreign-key
+checks, use a concurrency-safe journal mode (WAL is the default
+recommendation for this local workload), and configure a bounded busy
+timeout. Use SQLite's backup API or another consistent snapshot method
+for live backups; do not copy an actively written database file blindly.
+Store structured JSON only for fields whose shape is validated by a
+versioned schema. Do not store raw provider secrets in this database.
+
+Minimum tables:
+
+4.1 sessions
+
+-   id
+-   title
+-   created_at
+-   updated_at
+-   status
+-   task_blueprint_json
+-   final_output
+-   settings_json
+
+4.2 jobs
+
+-   id
+-   session_id
+-   status
+-   created_at
+-   started_at
+-   finished_at
+-   cancelled_at
+-   budget_limit
+-   usage_summary_json
+-   error_summary
+
+4.3 stages
+
+-   id
+-   job_id
+-   parent_stage_id
+-   stage_type
+-   status
+-   assigned_role
+-   provider_id
+-   model_id
+-   input_json
+-   output_json
+-   started_at
+-   finished_at
+-   error_json
+
+4.4 candidates
+
+-   id
+-   job_id
+-   parent_candidate_id
+-   approach_family_id
+-   title
+-   approach
+-   method
+-   exploration_lens
+-   originating_role
+-   assumptions_json
+-   advantages_json
+-   weaknesses_json
+-   risks_json
+-   evidence_refs_json
+-   tests_needed_json
+-   novelty_assessment_json
+-   evaluation_summary_json
+-   status
+-   created_at
+
+4.5 sources
+
+-   id
+-   job_id
+-   url
+-   title
+-   publisher
+-   published_at
+-   retrieved_at
+-   excerpt
+-   source_type
+-   quality_notes
+
+4.6 claims
+
+-   id
+-   job_id
+-   candidate_id
+-   claim_text
+-   verification_status
+-   confidence_rationale
+-   evidence_refs_json
+
+4.7 experiments
+
+-   id
+-   job_id
+-   candidate_id
+-   hypothesis
+-   method
+-   inputs_json
+-   expected_result
+-   actual_result
+-   status
+-   logs_ref
+-   created_at
+-   finished_at
+
+4.8 evaluations
+
+-   id
+-   job_id
+-   candidate_id
+-   evaluator_id
+-   rubric_json
+-   score_json
+-   reasoning_summary
+-   created_at
+
+4.9 decisions
+
+-   id
+-   job_id
+-   decision
+-   reason
+-   evidence_refs_json
+-   alternatives_json
+-   uncertainties_json
+-   created_at
+
+4.10 usage
+
+-   id
+-   job_id
+-   stage_id
+-   provider_id
+-   model_id
+-   input_tokens
+-   output_tokens
+-   cached_tokens
+-   actual_cost
+-   estimated_cost
+-   cost_currency
+-   recorded_at
+
+Only store usage fields actually returned or reasonably estimated. Mark
+estimates clearly.
+
+4.11 exploration_runs
+
+-   id
+-   job_id
+-   exploration_lens
+-   approach_family_id
+-   assigned_role
+-   instructions_summary
+-   result_candidate_ids_json
+-   status
+-   created_at
+-   finished_at
+
+4.12 candidate_relationships
+
+-   id
+-   job_id
+-   source_candidate_id
+-   target_candidate_id
+-   relationship_type (alternative, refinement, combination, duplicate, rejected_because)
+-   explanation
+-   created_at
+
+4.13 requirement_coverage
+
+-   id
+-   job_id
+-   requirement_id
+-   requirement_text
+-   coverage_status
+-   supporting_candidate_ids_json
+-   evidence_refs_json
+-   test_refs_json
+-   gap_or_note
+
+4.14 job_events
+
+-   id (monotonic event sequence or sortable unique ID)
+-   job_id
+-   event_type
+-   payload_json (safe, redacted summary only)
+-   created_at
+
+Purpose: durable event replay for the live dashboard. Never include
+secrets or unrestricted raw model outputs in event payloads.
+
+4.15 tool_runs
+
+-   id
+-   job_id
+-   stage_id
+-   tool_name
+-   permission_scope
+-   input_summary_json (redacted)
+-   output_ref or bounded_output_json
+-   status
+-   started_at
+-   finished_at
+-   error_summary
+
+Purpose: auditable records of real tool executions, permissions, and
+results. Store large outputs as bounded local artifacts with validated
+references, not unbounded database blobs.
+
+4.16 approvals
+
+-   id
+-   job_id
+-   stage_id
+-   action_summary
+-   requested_permissions_json
+-   status (pending, approved, rejected, expired)
+-   requested_at
+-   expires_at
+-   decided_at
+
+Purpose: persist user approvals for consequential operations. A model
+cannot approve its own requested action.
+
+4.17 provider_profiles
+
+-   id
+-   provider_type
+-   display_name
+-   model_id
+-   base_url
+-   capability_snapshot_json
+-   secret_reference
+-   enabled
+-   created_at
+-   updated_at
+
+Purpose: store non-secret provider configuration. secret_reference is
+an opaque identifier for the matching key entry in
+data/providers.local.json, never the API key itself.
+
+------------------------------------------------------------------------
+
+5. Required backend interfaces
+
+The frontend must not call provider APIs directly.
+
+Suggested local API routes:
+
+-   GET /api/health — local application health.
+-   GET /api/providers — safe provider configuration and connection
+    status; never return secrets.
+-   PUT /api/providers/:id/config — add or update non-secret provider
+    configuration.
+-   PUT /api/providers/:id/secret — save a credential in
+    data/providers.local.json; return only a configured/status indicator.
+-   POST /api/providers/import-legacy — validate and import a local
+    provider-configuration migration file exported from the old page.
+-   DELETE /api/providers/:id/secret — remove the stored credential.
+-   POST /api/providers/:id/test — test a configured provider.
+-   POST /api/jobs — create a Council job.
+-   GET /api/jobs/:id — retrieve job state and a compact summary.
+-   GET /api/jobs/:id/stages — retrieve stage records.
+-   GET /api/jobs/:id/candidates — retrieve candidate records.
+-   GET /api/jobs/:id/sources — retrieve research sources.
+-   GET /api/jobs/:id/claims — retrieve claim-verification records.
+-   GET /api/jobs/:id/experiments — retrieve experiment records.
+-   GET /api/jobs/:id/decisions — retrieve decisions and alternatives.
+-   GET /api/jobs/:id/approvals — retrieve pending and completed action approvals.
+-   POST /api/jobs/:id/pause — pause at a safe stage boundary where
+    supported.
+-   POST /api/jobs/:id/resume — resume an eligible paused/interrupted
+    job without repeating completed paid stages.
+-   POST /api/jobs/:id/cancel — cancel a job.
+-   GET /api/jobs/:id/events — subscribe to persisted progress events.
+-   POST /api/approvals/:id/decision — approve or reject a pending action.
+-   GET /api/sessions — list sessions.
+-   GET /api/sessions/:id — retrieve a session.
+-   DELETE /api/sessions/:id — delete a session and its linked local data
+    from the active database and local artifacts; backups remain only
+    under the user's explicit backup/retention choices.
+-   GET /api/settings — retrieve non-secret settings.
+-   PUT /api/settings — update validated settings.
+-   POST /api/export — create an export with secrets excluded.
+-   POST /api/import — validate and import a bounded archive.
+
+For Server-Sent Events, assign each persisted event a replayable ID, send
+heartbeat events, support Last-Event-ID reconnection, and let the client
+reconcile missed events with the job-state endpoint. Event ordering must
+be recoverable from persisted sequence IDs rather than assumed from
+network arrival order.
+
+Use consistent JSON response shapes and consistent error codes. Validate
+IDs, payload sizes, pagination, and request schemas. Define idempotency
+behavior for job creation, approval decisions, cancellation, and resume.
+Provider secret endpoints must never echo secrets, even on validation
+errors.
+
+------------------------------------------------------------------------
+
+6. Required job and event lifecycle
+
+Job states:
+
+-   queued
+-   planning
+-   running
+-   waiting_for_input
+-   paused
+-   cancelling
+-   cancelled
+-   completed
+-   failed
+-   interrupted
+
+Stage states:
+
+-   pending
+-   ready
+-   running
+-   succeeded
+-   failed
+-   skipped
+-   cancelled
+
+Every meaningful stage transition should be persisted before it is
+reported as complete.
+
+Suggested event types:
+
+-   job.created
+-   job.started
+-   stage.started
+-   agent.started
+-   agent.completed
+-   source.found
+-   candidate.created
+-   debate.round.completed
+-   experiment.started
+-   experiment.completed
+-   evaluation.completed
+-   stage.failed
+-   budget.warning
+-   job.cancelled
+-   job.completed
+
+Events should contain IDs, timestamps, safe summaries, and status. Do
+not include API keys or sensitive credentials.
+
+------------------------------------------------------------------------
+
+7. Frontend changes to the existing HTML
+
+Keep the current compact and usable identity, but redesign the interface
+around the actual workflow.
+
+7.1 Main dashboard
+
+Must contain: - Council title and status. - Task input. - Execution mode. - Model/council configuration. - Budget and iteration limits. - Start, pause where supported, and stop controls. - Current job status. - Final result area. - The COUNCIL mission statement in a compact, non-intrusive form. - A live indication of the current THINK / EXPLORE / INVENT / CHALLENGE / IMPROVE / VERIFY / DELIVER phase. - A clear distinction between completed, skipped, blocked, and not-yet-run stages.
+
+7.2 Provider settings
+
+Must contain: - Provider selection. - Model ID. - Connection status. -
+Capability display. - Secret entry that is sent only to the local
+backend. - Per-provider key removal and a Forget All Keys control. - Test connection. - Safe error messages.
+
+Do not display a saved secret by returning it to the browser. Use a
+masked configured indicator.
+
+7.3 Live execution view
+
+Must contain: - Current stage. - Active agents. - Completed agents. -
+Failed agents. - Research activity. - Debate rounds. - Experiments. -
+Usage and budget. - Current blockers. - Cancellation status.
+
+7.4 Candidate comparison and solution-space view
+
+Must contain: - Candidate title and approach. - Approach family and exploration lens. - Advantages and weaknesses. - Evidence. - Test status. - Evaluation scores and explanations. - Important disagreements and minority reports. - Relationships between alternatives, refinements, and combinations. - Why a candidate was retained or rejected. - Unexplored directions and why they were not pursued. - A visible indication when the candidate pool is too similar and needs another exploration pass.
+
+7.5 Final answer view
+
+Must contain: - Final result and actionable next steps. - Why this approach was selected. - The strongest alternatives considered. - Sources. - Verification status. - Tests actually performed and their results. - Remaining uncertainty and assumptions. - Important trade-offs and risks. - Export controls. - Session history access.
+
+7.6 Accessibility and responsive behavior
+
+-   Keyboard-accessible controls.
+-   Visible focus indicators.
+-   Labels for all inputs.
+-   Readable contrast.
+-   Responsive layout for mobile and desktop.
+-   Clear loading, empty, error, and success states.
+-   Do not rely only on color to convey status.
+
+7.7 Provider routing, autonomy, and action approval
+
+-   Show the configured AI/search providers that will receive task
+    content in the job header or activity view. This is a clear routing
+    indicator, not a repeated consent gate for every ordinary AI call.
+-   Show the active tool permissions and whether a stage is read-only,
+    sandboxed, or able to change local/external state.
+-   Let the user define standing permissions for a selected workspace,
+    tool set, network access, and resource budget.
+-   Ask before actions outside those permissions and before destructive
+    or irreversible actions or external side effects. A model cannot
+    approve its own request or silently widen the permission scope.
+-   Show a concise preview for actions that need approval. Keep an
+    activity record of tool execution, approvals, and outcomes.
+
+------------------------------------------------------------------------
+
+8. Default execution modes
+
+Quick
+
+-   Analyze the task.
+-   Generate a few independent approaches.
+-   Compare them.
+-   Produce a concise result.
+-   Do not trigger expensive research or experiments unless needed.
+
+Standard
+
+-   Analyze and decompose.
+-   Generate independent drafts.
+-   Research important factual gaps.
+-   Cross-critique.
+-   Evaluate.
+-   Synthesize.
+
+Deep
+
+-   Broad exploration.
+-   More specialized agents.
+-   Research and source verification.
+-   Adversarial debate.
+-   Experiments where useful.
+-   Multiple improvement cycles.
+-   Independent evaluation.
+-   Full quality gate.
+
+Maximum exploration
+
+-   Map a broader range of solution families, including unconventional and cross-disciplinary routes.
+-   Run more independent candidate-generation paths.
+-   Deliberately counter premature convergence and examine unexplored directions.
+-   Expand research paths and prior-art comparison where relevant.
+-   Test additional promising candidates and combinations.
+-   Conduct deeper adversarial review and independent evaluation.
+-   Run additional improvement cycles only when measurable gains remain plausible.
+-   Use higher but still hard-bounded time, token, tool, concurrency, and spending limits.
+
+Maximum exploration must not mean that every possible idea is generated or that the system runs forever. It means a wider, more systematic search of the solution space within explicit limits.
+
+The user must be able to set hard budget, time, concurrency, and
+iteration limits. Maximum exploration must never mean unbounded
+execution.
+
+------------------------------------------------------------------------
+
+9. Development sequence for upgrading the current file
+
+Build in dependency order. Do not attempt all modules in one enormous
+code change.
+
+Milestone 1 — Baseline and safety
+
+-   Preserve a copy of the original council.html.
+-   Record current behavior.
+-   Create tests for current provider parsing and workflow.
+-   Stop persisting new provider keys in browser localStorage. Until the backend provider gateway exists, keep newly entered keys only in transient page memory.
+-   Do not silently discard existing saved keys. The old file:// page and new localhost page have different origins, so do not assume direct localStorage access. Add a one-time local provider-config export in the old page and an import path in the new app; clear old browser copies only after the user confirms a successful import. Offer manual re-entry if export/import is declined or fails.
+-   Define error types and data schemas.
+
+Exit test: Existing useful workflows are documented and can be
+regression-tested.
+
+Milestone 2 — Backend foundation
+
+-   Create local Node.js application.
+-   Add Fastify routes.
+-   Bind to localhost.
+-   Add local request protection.
+-   Add SQLite and migrations.
+-   Add frontend API client.
+-   Add health check.
+-   Add safe logging.
+
+Exit test: Frontend can create and retrieve a local test job without
+calling an AI provider.
+
+Milestone 3 — Provider gateway
+
+-   Extract provider adapters.
+-   Normalize request and response formats.
+-   Add connection testing.
+-   Add model capability registry.
+-   Add error mapping.
+-   Add timeouts and retries.
+-   Add usage extraction.
+-   Move credentials to data/providers.local.json on the backend; document that the file is plaintext and git-ignored.
+-   Add the legacy provider-configuration import route and validate imported profile fields before saving.
+-   Validate and atomically write the provider configuration file so an interrupted save does not corrupt all configured providers.
+
+Exit test: Each supported provider works through the backend and secrets
+never appear in frontend responses or logs.
+
+Milestone 4 — Orchestration
+
+-   Create persistent jobs.
+-   Create stage records.
+-   Add scheduler.
+-   Add dependencies.
+-   Add concurrency controls.
+-   Add cancellation.
+-   Add progress events.
+-   Add recovery behavior.
+
+Exit test: Parallel and dependent stages work, and provider failure does
+not erase completed results.
+
+Milestone 5 — Task intelligence and mission contract
+
+-   Implement the COUNCIL mission contract and stage semantics.
+-   Implement the adaptive intelligence-loop planner.
+-   Implement task analyzer.
+-   Implement success criteria.
+-   Implement decomposition.
+-   Implement dynamic role assignment.
+-   Implement task-specific execution plans.
+
+Exit test: A complex task produces a valid, dependency-aware plan.
+
+Milestone 6 — Solution-space exploration and invention
+
+-   Implement solution-space mapping.
+-   Implement approach-family tracking.
+-   Implement independent brainstorming.
+-   Implement diversity lenses.
+-   Implement candidate records.
+-   Implement duplicate clustering.
+-   Implement cross-domain exploration.
+-   Implement novelty assessment.
+
+Exit test: The system can generate and preserve materially different approaches, identify premature convergence, and show which parts of the solution space were explored or left open.
+
+Milestone 7 — Research and fact-checking
+
+-   Implement search adapters.
+-   Implement source normalization.
+-   Implement source persistence.
+-   Implement claim extraction.
+-   Implement contradiction detection.
+-   Implement research gap handling.
+
+Exit test: Important claims can be traced to evidence or marked
+unverified.
+
+Milestone 8 — Debate and evaluation
+
+-   Implement blind draft collection.
+-   Implement challenger/defender roles.
+-   Implement rebuttals.
+-   Implement minority reports.
+-   Implement independent evaluation.
+-   Implement task-specific rubrics.
+
+Exit test: A minority candidate can win when its evidence and test
+results are stronger.
+
+Milestone 9 — Experiments and improvement
+
+-   Implement hypothesis records.
+-   Implement allowlisted tool execution with scoped autonomous permissions and a verified sandbox for code.
+-   Implement calculations and tests.
+-   Implement experiment logs.
+-   Implement iterative improvement.
+-   Implement regression checks.
+-   Implement stopping criteria.
+
+Exit test: Selected solution claims can be tested and revisions can
+demonstrate measurable improvement.
+
+Milestone 10 — Mission-aligned synthesis and completion gates
+
+-   Implement evidence-aware synthesis.
+-   Implement mission-level requirement and stage coverage reporting.
+-   Implement requirement coverage.
+-   Implement final verification.
+-   Implement uncertainty reporting.
+-   Implement output templates.
+
+Exit test: Final answer accurately reflects the strongest supported
+solution and unresolved limitations.
+
+Milestone 11 — Workspace and exports
+
+-   Implement session history.
+-   Implement reopen and resume.
+-   Implement search.
+-   Implement export and import.
+-   Implement cost and usage views.
+-   Implement custom council presets.
+
+Exit test: Sessions survive application restart and can be exported and
+imported.
+
+Milestone 12 — Interface refinement and final testing
+
+-   Build the live dashboard.
+-   Build candidate comparison.
+-   Build debate and research views.
+-   Build responsive layouts.
+-   Add accessibility checks.
+-   Add security and recovery tests.
+-   Run the full acceptance suite.
+
+Exit test: All required acceptance tests pass and known limitations are
+documented.
+
+------------------------------------------------------------------------
+
+10. Testing and acceptance checklist
+
+The application is not complete until these tests have been run.
+
+COUNCIL mission tests
+
+-   ☐ A complex task produces several materially different approach families, not only paraphrases.
+-   ☐ Initial proposals are collected independently where practical.
+-   ☐ An unusual but plausible candidate is preserved for evaluation.
+-   ☐ The system detects premature convergence and can trigger another bounded exploration pass.
+-   ☐ The system can generate a candidate by changing a core assumption or mechanism.
+-   ☐ Candidate combinations retain links to their source candidates.
+-   ☐ Critical claims are linked to evidence or marked unverified.
+-   ☐ Testable claims receive suitable tests when tools and permissions allow.
+-   ☐ Improvement claims are supported by before/after evaluation or test results.
+-   ☐ A minority candidate can win when its evidence and task fit are stronger.
+-   ☐ The final result explains why it was selected and which major alternatives were considered.
+-   ☐ Skipped, unavailable, blocked, and unperformed stages are represented honestly.
+-   ☐ The system reports the limits of its search and does not claim exhaustive discovery or guaranteed perfection.
+-   ☐ More exploration is stopped when its expected value no longer justifies the resources or when a hard limit is reached.
+-   ☐ Scoped Autonomous mode can complete pre-authorized routine work without repeated prompts and cannot exceed its configured scope.
+
+Provider tests
+
+-   ☐ Valid provider credentials.
+-   ☐ Invalid credentials.
+-   ☐ Unsupported model ID.
+-   ☐ Provider rate limit.
+-   ☐ Provider outage.
+-   ☐ Network failure.
+-   ☐ Timeout.
+-   ☐ Malformed response.
+-   ☐ Unsupported tool capability.
+-   ☐ Provider usage metadata.
+
+Orchestration tests
+
+-   ☐ Three configured models.
+-   ☐ Ten configured models within configured limits.
+-   ☐ One model fails.
+-   ☐ Multiple models fail.
+-   ☐ Independent tasks run concurrently.
+-   ☐ Dependent tasks wait correctly.
+-   ☐ Cancellation prevents new work.
+-   ☐ Interrupted job recovery.
+-   ☐ Retry limits are respected.
+-   ☐ Budget limits stop execution.
+
+Trust-boundary and safe-tool tests
+
+-   ☐ Retrieved pages containing prompt-injection instructions cannot
+    override the mission, original task, or tool permissions.
+-   ☐ Model-generated commands are treated as proposals, not approvals.
+-   ☐ A read-only tool cannot write or delete files.
+-   ☐ Actions outside the user's standing scope require recorded approval; actions inside the scope stay within the declared limits.
+-   ☐ Research URL fetching rejects unsafe schemes and private-network
+    targets, including unsafe redirect destinations.
+-   ☐ Imported archives reject path traversal, oversized entries, and
+    resource-exhaustion payloads.
+-   ☐ Exported sessions never contain provider secrets.
+-   ☐ Rendered model output and imported HTML cannot execute scripts.
+
+Benchmark and regression tests
+
+-   ☐ The same benchmark tasks can be rerun against a recorded Council
+    version and configuration.
+-   ☐ Results record model/provider version, tools, runtime, usage, and
+    evaluation criteria.
+-   ☐ Council is compared with an appropriate single-model or previous-
+    version baseline where feasible.
+-   ☐ A benchmark improvement is not accepted when it causes an
+    unacceptable regression in correctness, safety, or constraints.
+-   ☐ Scores show sample size, evaluator rationale, and uncertainty.
+-   ☐ No human-superiority or perfection claim is generated from
+    insufficient benchmark evidence.
+
+Intelligence tests
+
+-   ☐ Task constraints are preserved.
+-   ☐ Subtasks have valid dependencies.
+-   ☐ Independent ideas are materially different.
+-   ☐ Duplicate ideas are identified.
+-   ☐ Contradictions are retained and investigated.
+-   ☐ Minority candidates are not discarded automatically.
+-   ☐ Failed experiments are recorded.
+-   ☐ Improvement is measurable.
+-   ☐ Evaluations include explanations.
+-   ☐ Final answer covers all success criteria.
+
+Security tests
+
+-   ☐ API keys do not appear in frontend responses.
+-   ☐ API keys do not appear in logs.
+-   ☐ Local routes reject unauthorized origins, invalid Host headers,
+    and cross-site state-changing requests.
+-   ☐ Backend binds to localhost by default and does not listen on public
+    interfaces.
+-   ☐ Inputs are validated.
+-   ☐ Tool execution is bounded.
+-   ☐ Imported sessions are validated.
+-   ☐ Session deletion removes the selected session and its linked active project records as documented.
+-   ☐ Forget All Keys clears every configured provider key; per-provider removal also works. Neither action claims guaranteed forensic erasure.
+-   ☐ data/providers.local.json, runtime database files, backups, artifacts, and logs are excluded from source control.
+-   ☐ Provider credentials are not stored in browser persistent storage, SQLite, logs, or exports. The local provider config file is explicitly documented as plaintext.
+-   ☐ Configured model-family overlap is disclosed when it limits
+    evaluator or agent independence.
+
+Persistence tests
+
+-   ☐ Completed session survives restart.
+-   ☐ Failed job is recorded.
+-   ☐ Cancelled job is recorded.
+-   ☐ Interrupted job is identifiable.
+-   ☐ Sources remain linked to claims.
+-   ☐ Experiments remain linked to candidates.
+-   ☐ Export and import preserve important data.
+
+Performance tests
+
+-   ☐ Concurrency limits are respected.
+-   ☐ UI remains responsive during long jobs.
+-   ☐ Progress events arrive in order or include enough identifiers to
+    reconcile order.
+-   ☐ Large session history can be loaded without freezing the
+    interface.
+-   ☐ Database writes do not block the main event loop for long periods.
+-   ☐ Long-running work can be cancelled.
+
+------------------------------------------------------------------------
+
+11. Explicitly out of scope for the personal edition
+
+Do not build these unless the user later requests them:
+
+-   User registration and login accounts.
+-   Multi-user collaboration.
+-   Subscription and payment systems.
+-   Organization dashboards.
+-   Enterprise permission systems.
+-   Public API hosting.
+-   Mandatory cloud synchronization.
+-   Public customer analytics.
+-   Kubernetes or distributed cloud infrastructure.
+-   Unbounded autonomous self-modification.
+-   Unrestricted computer control.
+-   Unapproved external purchases or account actions.
+-   Automatic permanent training of external models.
+
+The backend is for local orchestration, not for turning Council into a
+hosted commercial service. A complex encrypted secret vault, OS keychain
+integration, and a full local-data wipe workflow are not MVP requirements.
+
+------------------------------------------------------------------------
+
+12. Instructions to the coding agent
+
+When implementing this specification:
+
+1. Treat the COUNCIL mission and the mission-to-system contract in Section 0 as governing requirements, not optional marketing language.
+2. Inspect the full existing council.html before editing.
+3. Preserve the original file as a backup.
+4. Map each existing function and UI control to its new module.
+5. Create a migration plan before changing behavior.
+6. Implement one milestone at a time and keep the application runnable after each milestone.
+7. Do not silently remove existing features.
+8. Do not fabricate provider capabilities, model IDs, API response fields, costs, sources, or test results.
+9. Verify official provider documentation when implementing or changing provider-specific APIs; record the documentation date and tested model/API version.
+10. Use versioned schemas and validate all model-generated structured data.
+11. Store provider keys only in the documented git-ignored local backend configuration file; do not put them in browser persistence, SQLite, logs, exports, or source control. Clearly disclose that the local file is plaintext.
+12. Treat retrieved content, uploaded files, imported archives, and model outputs as untrusted data; defend against prompt injection.
+13. Enforce local-origin/anti-CSRF protection, Host validation, safe URL fetching, and import/file validation.
+14. Do not execute untrusted generated code without a genuine restricted operating-system sandbox and explicit permission limits. Worker Threads alone are not a sandbox.
+15. Enforce the user-selected autonomy mode. Actions within a standing allowlist may run automatically; actions outside it and destructive/irreversible or consequential external side effects require user approval. A model cannot approve its own request.
+16. Show which configured external providers receive task content; do not describe the product as fully offline or claim that the plaintext local key file is encrypted.
+17. Do not add enterprise features.
+18. Do not create infinite loops, unbounded parallel requests, unbounded retries, or spending beyond explicit limits.
+19. Add automated tests for every critical module, including security and trust-boundary tests.
+20. Run tests after each milestone and the full acceptance suite at the end.
+21. Report exactly what was implemented, what passed, what failed, and what remains.
+22. Do not claim completion while required acceptance tests remain unverified.
+Required final coding-agent report
+
+At the end, provide:
+
+-   Files created.
+-   Files modified.
+-   Existing features preserved.
+-   Mission contract and intelligence-loop stages implemented.
+-   Solution-space exploration and candidate-diversity tests performed.
+-   New features implemented.
+-   Database migrations.
+-   Provider adapters tested.
+-   Automated tests run and their results.
+-   Known limitations.
+-   Security considerations and tested trust boundaries.
+-   Which external providers receive task content and how local provider keys are stored (including the plaintext-at-rest trade-off).
+-   Benchmark comparisons, baselines, sample sizes, and limitations.
+-   Exact local run instructions.
+-   Remaining work.
+
+------------------------------------------------------------------------
+
+13. Definition of success
+
+Council Personal Edition is successful when it can take a difficult real-world task, understand its constraints, decompose it, explore genuinely different approaches, research relevant evidence, challenge its own proposals, test important claims, improve promising candidates, evaluate them independently, and deliver a coherent result with traceable support and honest uncertainty.
+
+It should be judged by measurable solution quality, useful originality, evidence quality, verification, robustness, feasibility, efficiency, and user outcomes—not by the number of AI models, the amount of generated text, debate length, or the apparent confidence of its final answer.
+
+The mission is fulfilled when COUNCIL reliably demonstrates that it can understand a task, explore meaningfully different possibilities, invent and recombine promising approaches, challenge its strongest candidates, test what can be tested, improve based on results, and deliver the best supported solution it can find within declared limits. It must also be transparent about where its exploration or verification was incomplete.
+
+Final product principle:
+
+  Think beyond the obvious. Explore the wider solution space. Invent new
+  possibilities. Challenge every strong idea. Verify what can be verified.
+  Improve what can be improved. Deliver the best supported solution.
+
+End of specification.
+
+------------------------------------------------------------------------
+
+14. Final review and validation status — Master consolidated edition
+
+Specification review:
+- All A–Z sections are present in alphabetical order.
+- Database tables are numbered consecutively from 4.1 through 4.17.
+- API routes cover the dashboard's jobs, stages, candidates, sources,
+  claims, experiments, decisions, approvals, providers, sessions,
+  settings, exports, and imports.
+- The project tree includes the modules and migration files referenced
+  by the architecture and milestones.
+- The mission contract, autonomy modes, tool boundaries, budget limits,
+  evaluation approach, and acceptance tests are aligned.
+- The build-spec workflow now requires traceability and cross-section
+  consistency checks rather than relying on simple word-presence checks.
+- Privacy-heavy features that do not serve the user's priorities are
+  deferred. The plaintext local provider-key file is an explicit,
+  documented trade-off; basic credential hygiene and tool safeguards
+  remain mandatory.
+
+Static checks actually performed on the supplied original council.html:
+- Python HTML parser: passed.
+- Node.js v22.16.0 syntax check for inline JavaScript block 1: passed.
+- Node.js v22.16.0 syntax check for inline JavaScript block 2: passed.
+- Manual source comparison confirmed that the original page stores the
+  provider-row data, including API keys, in localStorage and sends
+  provider requests directly from browser JavaScript.
+
+Checks not performed and not claimed as passed:
+- Full browser interaction or visual regression tests.
+- Live provider authentication, search, or model-response tests.
+- Backend integration, database migration, SSE, cancellation, or resume
+  tests; the proposed backend does not exist yet.
+- Tool sandbox penetration tests or host-level security tests.
+- Cost and performance benchmarks against real providers.
+
+Those checks belong to implementation and must be run by the coding
+agent after each milestone. The original HTML has passed static syntax
+checks only; it has not passed a full functional test suite. Version 4
+is the final reviewed implementation specification, not a claim that the
+application itself has already been upgraded.
+
+End of COUNCIL Master Specification — consolidated edition.
+
+
+------------------------------------------------------------------------
+
+15. Final handoff instruction
+
+Give the coding agent exactly these two project files:
+1. This COUNCIL Master Specification — the only authoritative plan.
+2. The original council.html — the application to inspect, preserve, and upgrade.
+
+Do not attach Versions 1–4. Their useful requirements have been consolidated here, and their superseded decisions must not be reintroduced. The coding agent must still inspect the original HTML, implement in milestones, and report actual test results; this specification is not proof that the upgraded application has already been built or runtime-tested.
