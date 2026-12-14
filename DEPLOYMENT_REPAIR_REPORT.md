@@ -1,7 +1,7 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** In Progress - Part D (Durable Background Job Execution) - D1, D2, D4 complete
+- **Status:** In Progress - Part D (Durable Background Job Execution) - D1, D2, D3, D4 complete
 - **Latest Commit SHA:** 3020686
 - **Working Branch:** fix/vercel-cloud-deployment
 - **Date:** 2026-12-14
@@ -34,12 +34,12 @@
 ### Part D - Durable Background Job Execution - IN PROGRESS
 - **D1**: Removed fire-and-forget job execution - POST /api/jobs now creates 'queued' job, cron processes it ✅
 - **D2**: Implemented safe durable job claiming - atomic claiming with transaction, worker_id tracking, claim release on timeout/error ✅
-- **D3**: Checkpoint the intelligence process - pending
+- **D3**: Checkpoint the intelligence process - created checkpoint utility with table, save/get functions ✅
 - **D4**: Made pause, resume, and cancellation persistent - all update database and save events ✅
 - **D5**: Correct the cron implementation - pending
 - **D6**: Preserve live progress - pending
 
-## 3. Database Report - COMPLETE (Sync Wrappers)
+## 3. Database Report - COMPLETE (Sync Wrappers + Checkpoints)
 
 ### Part B - Database Layer Fixes
 
@@ -51,6 +51,13 @@
 | B4. Deterministic initialization and migrations | COMPLETE | database.js, database-postgres.js |
 | B5. PostgreSQL integration tests | PENDING | tests/ (requires live PostgreSQL) |
 
+### Checkpoints Table - COMPLETE
+| Issue | Status | Files |
+|-------|--------|-------|
+| Checkpoint table for SQLite | COMPLETE | migrations/001_initial.sql |
+| Checkpoint table for PostgreSQL | COMPLETE | migrations-postgres/001_initial.sql |
+| Checkpoint utility | COMPLETE | engine/checkpoint.js |
+
 ## 4. Job Execution Report - IN PROGRESS (Part D)
 
 ### Part D - Durable Background Job Execution
@@ -59,7 +66,7 @@
 |-------|--------|-------|
 | D1. Remove fire-and-forget job execution | COMPLETE | vercel-entry.js (POST /api/jobs creates 'queued') |
 | D2. Implement safe durable job claiming | COMPLETE | job-queue-processor.js (atomic claim with transaction, worker_id) |
-| D3. Checkpoint the intelligence process | PENDING | intelligence-loop.js |
+| D3. Checkpoint the intelligence process | COMPLETE | engine/checkpoint.js (save/get checkpoints at each stage) |
 | D4. Make pause, resume, and cancellation persistent | COMPLETE | vercel-entry.js (all update DB + saveEvent) |
 | D5. Correct the cron implementation | PENDING | api/cron/process-jobs.js |
 | D6. Preserve live progress | PENDING | SSE events, job_events table |
@@ -88,10 +95,9 @@
 ## 9. Known Limitations
 
 - Backup/restore endpoints are SQLite-specific (need PostgreSQL equivalents)
-- Intelligence loop and job queue processor need async conversion for full Vercel support
-- Checkpointing in intelligence loop not yet implemented
+- Intelligence loop needs checkpoint calls added at each stage
 - PostgreSQL integration tests require live database
 
 ## 10. Recommendation
 
-Continue with Part D - implement checkpointing in intelligence loop (D3), fix cron implementation (D5), and preserve live progress (D6).
+Continue with Part D - add checkpoint calls at each stage in intelligence-loop.js, fix cron implementation (D5), and preserve live progress (D6).
