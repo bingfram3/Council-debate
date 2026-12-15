@@ -83,21 +83,7 @@ jobs:
       - name: Run PostgreSQL integration tests
         env:
           DATABASE_URL: postgresql://council:council@localhost:5432/council_test
-        run: |
-          # Test database connection and migrations
-          node -e "
-            const { openDatabase } = require('./backend/storage/database-postgres');
-            openDatabase(process.env.DATABASE_URL).then(db => {
-              console.log('Database connected successfully');
-              return db.all('SELECT version FROM schema_migrations');
-            }).then(migrations => {
-              console.log('Migrations applied:', migrations.length);
-              process.exit(0);
-            }).catch(err => {
-              console.error('Database error:', err);
-              process.exit(1);
-            });
-          "
+        run: npm run test:integration
 
   ui-tests:
     runs-on: ubuntu-latest

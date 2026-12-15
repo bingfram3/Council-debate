@@ -6,19 +6,39 @@ const crypto = require('node:crypto');
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations-postgres');
 
 let pool = null;
+let poolPromise = null;
+
+function getPool(connectionString) {
+  if (!poolPromise) {
+    poolPromise = (async () => {
+      if (!connectionString) {
+        throw new Error('DATABASE_URL environment variable is required for PostgreSQL connection');
+      }
+      
+      const newPool = new Pool({
+        connectionString,
+        max: 10,
+        idleTimeoutMillis: 30000,
+        connectionTimeoutMillis: 5000,
+        ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+      });
+  
+      newPool.on('error', (err) => {
+        console.error('Unexpected PostgreSQL pool error:', err);
+      });
+      
+      return newPool;
+    })();
+  }
+  return poolPromise;
+}
 
 async function openDatabase(connectionString) {
   if (!connectionString) {
     throw new Error('DATABASE_URL environment variable is required for PostgreSQL connection');
   }
 
-  pool = new Pool({
-    connectionString,
-    max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 5000,
-    ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
-  });
+  pool = await getPool(connectionString);
 
   pool.on('error', (err) => {
     console.error('Unexpected PostgreSQL pool error:', err);
@@ -28,7 +48,10 @@ async function openDatabase(connectionString) {
     prepare: (sql) => createStatement(sql),
     exec: (sql) => run(sql),
     transaction: (callback) => runTransaction(callback),
-    close: () => pool.end(),
+    close: () => {
+      // Note: We don't close the pool here as it's shared
+      // The pool will be closed when the process exits
+    },
     get: (sql, ...params) => run(sql, params).then(rows => rows[0] || null),
     all: (sql, ...params) => run(sql, params),
     run: (sql, ...params) => run(sql, params)
@@ -48,6 +71,7 @@ function convertPlaceholders(sql) {
 
 async function run(sql, params = []) {
   const pgSql = convertPlaceholders(sql);
+  const pool = await getPool();
   const client = await pool.connect();
   try {
     const result = await client.query(pgSql, params);
@@ -77,6 +101,7 @@ function createStatement(sql) {
 }
 
 async function runTransaction(callback) {
+  const pool = await getPool();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -131,6 +156,7 @@ async function runMigrations() {
   fs.mkdirSync(MIGRATIONS_DIR, { recursive: true });
   
   // Acquire advisory lock FIRST to protect all migration setup and execution
+  const pool = await getPool();
   const lockClient = await pool.connect();
   try {
     const lockResult = await lockClient.query('SELECT pg_try_advisory_lock(123456789)');
