@@ -165,10 +165,8 @@ async function runSandboxedCode(code, options = {}) {
   try {
     return await runSandboxedCodeBwrap(code, options);
   } catch (error) {
-    if (error.message.includes('bwrap') || error.message.includes('ENOENT')) {
-      console.warn('bwrap not available, falling back to VM sandbox');
-      return runSandboxedCodeVm(code, options);
-    }
+    // Fail closed: do not fall back to VM2
+    // VM2 is not a secure sandbox for untrusted code
     throw error;
   }
 }

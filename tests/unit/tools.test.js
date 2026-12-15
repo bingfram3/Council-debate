@@ -10,21 +10,12 @@ test('calculator tool validates input and returns an actual result', async () =>
 });
 
 test('bubblewrap sandbox runs code without host filesystem access', async () => {
-  try {
-    const output = await runTool('sandboxed-node', {
-      code: "console.log('sandbox-test-ok')",
-      timeoutMs: 3000
-    });
-    assert.equal(output.stdout.trim(), 'sandbox-test-ok');
-    assert.equal(output.exitCode, 0);
-  } catch (error) {
-    // Skip test if sandbox is not available (e.g., bwrap not installed, VM2 not available)
-    if (error.message.includes('not available') || error.message.includes('bwrap') || error.message.includes('VM2') || error.message.includes('Unexpected token')) {
-      console.log('Skipping sandbox test: sandbox not available in this environment');
-      return;
-    }
-    throw error;
-  }
+  const output = await runTool('sandboxed-node', {
+    code: "console.log('sandbox-test-ok')",
+    timeoutMs: 3000
+  });
+  assert.equal(output.stdout.trim(), 'sandbox-test-ok');
+  assert.equal(output.exitCode, 0);
 });
 
 test('URL safety blocks private and loopback destinations', () => {

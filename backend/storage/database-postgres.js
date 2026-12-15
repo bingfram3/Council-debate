@@ -10,7 +10,16 @@ let poolPromise = null;
 let configuredConnectionString = null;
 
 function getPool(connectionString) {
+  // If pool is already initialized, allow internal calls without connection string
+  if (poolPromise && !connectionString) {
+    return poolPromise;
+  }
+  
   if (!poolPromise) {
+    if (!connectionString) {
+      throw new Error('DATABASE_URL environment variable is required for PostgreSQL connection');
+    }
+    
     poolPromise = (async () => {
       if (!connectionString) {
         throw new Error('DATABASE_URL environment variable is required for PostgreSQL connection');
@@ -37,8 +46,7 @@ function getPool(connectionString) {
   if (configuredConnectionString !== connectionString) {
     throw new Error(
       'Cross-database reuse detected: openDatabase() called with different connection string. ' +
-      'This application enforces a single-database invariant per process. ' +
-      'Configured: ' + configuredConnectionString + ', requested: ' + connectionString
+      'This application enforces a single-database invariant per process.'
     );
   }
   return poolPromise;
