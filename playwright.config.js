@@ -1,4 +1,6 @@
 const { defineConfig } = require('@playwright/test');
+const path = require('node:path');
+const os = require('node:os');
 
 module.exports = defineConfig({
   testDir: './tests/ui',
@@ -12,7 +14,7 @@ module.exports = defineConfig({
     permissions: ['clipboard-read', 'clipboard-write']
   },
   webServer: {
-    command: 'node backend/server.js',
+    command: 'COUNCIL_DATA_DIR=/tmp/council-ui-test node backend/server.js',
     url: 'http://127.0.0.1:4317/api/health',
     timeout: 30000,
     reuseExistingServer: !process.env.CI

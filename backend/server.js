@@ -176,7 +176,7 @@ app.delete('/api/providers/:id/config', async (request) => {
 });
 
 app.delete('/api/providers/secrets', async () => {
-  forgetAll(SECRET_FILE);
+  forgetAll(SECRET_FILE, db);
   db.prepare('UPDATE provider_profiles SET secret_reference=NULL, updated_at=?').run(new Date().toISOString());
   return { configured: false };
 });

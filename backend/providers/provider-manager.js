@@ -46,11 +46,14 @@ class ProviderManager {
              created_at, updated_at
       FROM provider_profiles ORDER BY created_at
     `);
-    return rows.map(row => {
+    const results = [];
+    for (const row of rows) {
       const matchingPreset = Object.entries(PROVIDER_PRESETS).find(([, preset]) =>
         preset.baseUrl && preset.baseUrl === row.base_url
       );
-      return {
+      const secretRef = row.secret_reference;
+      const hasSecret = secretRef && await getSecret(this.db, null, secretRef);
+      results.push({
         id: row.id,
         providerType: row.provider_type,
         presetId: matchingPreset?.[0] || 'custom',
@@ -58,13 +61,14 @@ class ProviderManager {
         modelId: row.model_id,
         baseUrl: row.base_url,
         capabilitySnapshot: row.capability_snapshot_json ? JSON.parse(row.capability_snapshot_json) : {},
-        configured: Boolean(row.secret_reference && getSecret(null, row.secret_reference)),
+        configured: Boolean(secretRef && await getSecret(this.db, null, secretRef)),
         persisted: true,
         enabled: Boolean(row.enabled),
         createdAt: row.created_at,
         updatedAt: row.updated_at
-      };
-    });
+      });
+    }
+    return results;
   }
 
   async upsertConfig({ id, providerType, displayName, modelId, baseUrl, capabilities }) {
