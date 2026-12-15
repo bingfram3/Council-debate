@@ -49,6 +49,20 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS idempotency (
+  route TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  state TEXT NOT NULL,
+  status_code INTEGER,
+  response_json TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  completed_at TIMESTAMPTZ,
+  PRIMARY KEY (route, idempotency_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_idempotency_created ON idempotency(created_at);
+
 -- Tables that reference sessions
 CREATE TABLE IF NOT EXISTS jobs (
   id UUID PRIMARY KEY,
@@ -323,7 +337,7 @@ CREATE TABLE IF NOT EXISTS research_gaps (
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   question_id TEXT,
   question TEXT NOT NULL,
-  status TEXT NOT_NULL,
+  status TEXT NOT NULL,
   reason TEXT,
   provider_ids_json JSONB,
   created_at TIMESTAMPTZ NOT NULL,
@@ -431,53 +445,53 @@ CREATE TABLE IF NOT EXISTS regression_checks (
 CREATE TABLE IF NOT EXISTS role_assignments (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  role_id TEXT NOT_NULL,
-  primary_provider_id UUID NOT_NULL,
+  role_id TEXT NOT NULL,
+  primary_provider_id UUID NOT NULL,
   primary_model_id TEXT,
   provider_family TEXT,
-  candidate_provider_ids_json JSONB NOT_NULL,
-  capabilities_json JSONB NOT_NULL,
+  candidate_provider_ids_json JSONB NOT NULL,
+  capabilities_json JSONB NOT NULL,
   schema_json JSONB,
-  status TEXT NOT_NULL,
-  created_at TIMESTAMPTZ NOT_NULL
+  status TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS role_performance (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  role_id TEXT NOT_NULL,
-  provider_id UUID NOT_NULL,
-  stage_type TEXT NOT_NULL,
-  status TEXT NOT_NULL,
+  role_id TEXT NOT NULL,
+  provider_id UUID NOT NULL,
+  stage_type TEXT NOT NULL,
+  status TEXT NOT NULL,
   latency_ms INTEGER,
   quality_score REAL,
   failure_code TEXT,
-  created_at TIMESTAMPTZ NOT_NULL
+  created_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS failure_records (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
   stage_id UUID REFERENCES stages(id) ON DELETE SET NULL,
-  approach TEXT NOT_NULL,
-  failure TEXT NOT_NULL,
+  approach TEXT NOT NULL,
+  failure TEXT NOT NULL,
   confirmed_cause TEXT,
   suspected_cause TEXT,
   lesson TEXT,
-  created_at TIMESTAMPTZ NOT_NULL
+  created_at TIMESTAMPTZ NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS improvements (
   id UUID PRIMARY KEY,
   job_id UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
-  parent_candidate_id UUID NOT_NULL REFERENCES candidates(id) ON DELETE CASCADE,
-  candidate_id UUID NOT_NULL REFERENCES candidates(id) ON DELETE CASCADE,
-  criterion TEXT NOT_NULL,
-  change TEXT NOT_NULL,
+  parent_candidate_id UUID NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  candidate_id UUID NOT NULL REFERENCES candidates(id) ON DELETE CASCADE,
+  criterion TEXT NOT NULL,
+  change TEXT NOT NULL,
   before_score REAL,
   after_score REAL,
   evaluation_summary_json JSONB,
-  created_at TIMESTAMPTZ NOT_NULL
+  created_at TIMESTAMPTZ NOT NULL
 );
 
 -- Indexes

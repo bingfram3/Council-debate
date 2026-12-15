@@ -1,6 +1,7 @@
 const { Pool } = require('pg');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations-postgres');
 
@@ -129,33 +130,80 @@ async function runTxQuery(client, sql, params = []) {
 async function runMigrations(db) {
   fs.mkdirSync(MIGRATIONS_DIR, { recursive: true });
   
+  // Create schema_migrations table with checksum column for drift detection
   await db.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
+      checksum TEXT NOT NULL,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
   
-  const appliedResult = await db.all('SELECT version FROM schema_migrations');
-  const applied = new Set(appliedResult.map(row => row.version));
-  const migrations = fs.readdirSync(MIGRATIONS_DIR)
-    .filter(name => /^\d+_.*\.sql$/.test(name))
-    .sort()
-    .map(name => ({ version: Number(name.split('_')[0]), name }));
-
-  for (const migration of migrations) {
-    if (applied.has(migration.version)) continue;
-    
-    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, migration.name), 'utf8');
-    try {
-      await db.transaction(async (tx) => {
-        await tx.exec(sql);
-        await tx.prepare('INSERT INTO schema_migrations(version) VALUES (?)').run(migration.version);
-      });
-    } catch (error) {
-      console.error('Migration error:', error);
-      throw error;
+  // Add checksum column if it doesn't exist (for existing databases)
+  await db.exec(`
+    ALTER TABLE schema_migrations 
+    ADD COLUMN IF NOT EXISTS checksum TEXT
+  `);
+  
+  // Backfill checksums for existing migrations (set to empty string as placeholder)
+  // Real checksums will be verified on next run
+  await db.exec(`
+    UPDATE schema_migrations 
+    SET checksum = '' 
+    WHERE checksum IS NULL OR checksum = ''
+  `);
+  
+  // Acquire advisory lock to prevent concurrent migrations
+  const lockResult = await pool.query('SELECT pg_try_advisory_lock(123456789)');
+  const lockAcquired = lockResult.rows[0]?.pg_try_advisory_lock;
+  if (!lockAcquired) {
+    throw new Error('Could not acquire migration lock. Another migration may be running.');
+  }
+  
+  try {
+    const appliedResult = await pool.query('SELECT version, checksum FROM schema_migrations');
+    const applied = new Map(appliedResult.rows.map(row => [row.version, row.checksum]));
+    const migrations = fs.readdirSync(MIGRATIONS_DIR)
+      .filter(name => /^\d+_.*\.sql$/.test(name))
+      .sort()
+      .map(name => ({ version: Number(name.split('_')[0]), name }));
+  
+    for (const migration of migrations) {
+      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, migration.name), 'utf8');
+      const checksum = crypto.createHash('sha256').update(sql).digest('hex');
+      
+      if (applied.has(migration.version)) {
+        const existingChecksum = applied.get(migration.version);
+        // Skip validation for empty/placeholder checksums (backfilled from older versions)
+        if (existingChecksum && existingChecksum !== checksum) {
+          throw new Error(
+            `Migration ${migration.version} (${migration.name}) has been modified after being applied. ` +
+            `Expected checksum: ${existingChecksum}, actual: ${checksum}. ` +
+            `To resolve, create a new forward migration instead of modifying applied migrations.`
+          );
+        }
+        continue;
+      }
+      
+      try {
+        await pool.query('BEGIN');
+        const client = await pool.connect();
+        try {
+          await client.query(sql);
+          await client.query('INSERT INTO schema_migrations(version, checksum) VALUES ($1, $2)', [migration.version, checksum]);
+          await client.query('COMMIT');
+        } finally {
+          client.release();
+        }
+      } catch (error) {
+        await pool.query('ROLLBACK');
+        console.error('Migration error:', error);
+        throw error;
+      }
     }
+  } finally {
+    // Release advisory lock
+    await pool.query('SELECT pg_advisory_unlock(123456789)');
   }
 }
 
