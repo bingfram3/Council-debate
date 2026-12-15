@@ -34,7 +34,7 @@ async function openDatabase(connectionString) {
     run: (sql, ...params) => run(sql, params)
   };
 
-  await runMigrations(db);
+  await runMigrations();
   return db;
 }
 
@@ -127,83 +127,108 @@ async function runTxQuery(client, sql, params = []) {
   }
 }
 
-async function runMigrations(db) {
+async function runMigrations() {
   fs.mkdirSync(MIGRATIONS_DIR, { recursive: true });
   
-  // Create schema_migrations table with checksum column for drift detection
-  await db.exec(`
+  // Acquire advisory lock FIRST to protect all migration setup and execution
+  const lockClient = await pool.connect();
+  try {
+    const lockResult = await lockClient.query('SELECT pg_try_advisory_lock(123456789)');
+    const lockAcquired = lockResult.rows[0]?.pg_try_advisory_lock;
+    if (!lockAcquired) {
+      throw new Error('Could not acquire migration lock. Another migration may be running.');
+    }
+    
+    try {
+      // Use the LOCK-CLIENT for all initialization and migration operations
+      await initializeSchemaMigrationsTable(lockClient);
+      await ensureChecksumColumn(lockClient);
+      await backfillChecksums(lockClient);
+      await runMigrationFiles(lockClient);
+    } finally {
+      // Release advisory lock on the same client
+      await lockClient.query('SELECT pg_advisory_unlock(123456789)');
+    }
+  } finally {
+    lockClient.release();
+  }
+}
+
+async function initializeSchemaMigrationsTable(client) {
+  await client.query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
-      checksum TEXT NOT NULL,
+      checksum TEXT NOT NULL DEFAULT '',
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
-  
-  // Add checksum column if it doesn't exist (for existing databases)
-  await db.exec(`
-    ALTER TABLE schema_migrations 
-    ADD COLUMN IF NOT EXISTS checksum TEXT
+}
+
+async function ensureChecksumColumn(client) {
+  // Check if checksum column exists, add if missing
+  const result = await client.query(`
+    SELECT column_name FROM information_schema.columns 
+    WHERE table_name = 'schema_migrations' AND column_name = 'checksum'
   `);
   
-  // Backfill checksums for existing migrations (set to empty string as placeholder)
-  // Real checksums will be verified on next run
-  await db.exec(`
+  if (result.rows.length === 0) {
+    await client.query(`
+      ALTER TABLE schema_migrations 
+      ADD COLUMN checksum TEXT NOT NULL DEFAULT ''
+    `);
+  }
+}
+
+async function backfillChecksums(client) {
+  // For existing migrations without checksums, we cannot compute historical checksums.
+  // Mark them as 'unverified' so they can be tracked.
+  // We don't compute a fake checksum - we leave them as 'unverified' marker.
+  await client.query(`
     UPDATE schema_migrations 
-    SET checksum = '' 
+    SET checksum = 'unverified' 
     WHERE checksum IS NULL OR checksum = ''
   `);
+}
+
+async function runMigrationFiles(lockClient) {
+  const appliedResult = await lockClient.query('SELECT version, checksum FROM schema_migrations');
+  const applied = new Map(appliedResult.rows.map(row => [row.version, row.checksum]));
+  const migrations = fs.readdirSync(MIGRATIONS_DIR)
+    .filter(name => /^\d+_.*\.sql$/.test(name))
+    .sort()
+    .map(name => ({ version: Number(name.split('_')[0]), name }));
   
-  // Acquire advisory lock to prevent concurrent migrations
-  const lockResult = await pool.query('SELECT pg_try_advisory_lock(123456789)');
-  const lockAcquired = lockResult.rows[0]?.pg_try_advisory_lock;
-  if (!lockAcquired) {
-    throw new Error('Could not acquire migration lock. Another migration may be running.');
-  }
-  
-  try {
-    const appliedResult = await pool.query('SELECT version, checksum FROM schema_migrations');
-    const applied = new Map(appliedResult.rows.map(row => [row.version, row.checksum]));
-    const migrations = fs.readdirSync(MIGRATIONS_DIR)
-      .filter(name => /^\d+_.*\.sql$/.test(name))
-      .sort()
-      .map(name => ({ version: Number(name.split('_')[0]), name }));
-  
-    for (const migration of migrations) {
-      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, migration.name), 'utf8');
-      const checksum = crypto.createHash('sha256').update(sql).digest('hex');
-      
-      if (applied.has(migration.version)) {
-        const existingChecksum = applied.get(migration.version);
-        // Skip validation for empty/placeholder checksums (backfilled from older versions)
-        if (existingChecksum && existingChecksum !== checksum) {
-          throw new Error(
-            `Migration ${migration.version} (${migration.name}) has been modified after being applied. ` +
-            `Expected checksum: ${existingChecksum}, actual: ${checksum}. ` +
-            `To resolve, create a new forward migration instead of modifying applied migrations.`
-          );
-        }
-        continue;
+  for (const migration of migrations) {
+    const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, migration.name), 'utf8');
+    const checksum = crypto.createHash('sha256').update(sql).digest('hex');
+    
+    if (applied.has(migration.version)) {
+      const existingChecksum = applied.get(migration.version);
+      // 'unverified' means we cannot verify this migration's original content
+      if (existingChecksum && existingChecksum !== 'unverified' && existingChecksum !== checksum) {
+        throw new Error(
+          `Migration ${migration.version} (${migration.name}) has been modified after being applied. ` +
+          `Expected checksum: ${existingChecksum}, actual: ${checksum}. ` +
+          `To resolve, create a new forward migration instead of modifying applied migrations.`
+        );
       }
-      
-      try {
-        await pool.query('BEGIN');
-        const client = await pool.connect();
-        try {
-          await client.query(sql);
-          await client.query('INSERT INTO schema_migrations(version, checksum) VALUES ($1, $2)', [migration.version, checksum]);
-          await client.query('COMMIT');
-        } finally {
-          client.release();
-        }
-      } catch (error) {
-        await pool.query('ROLLBACK');
-        console.error('Migration error:', error);
-        throw error;
-      }
+      continue;
     }
-  } finally {
-    // Release advisory lock
-    await pool.query('SELECT pg_advisory_unlock(123456789)');
+    
+    // Execute migration in a single transaction on the lock client
+    await lockClient.query('BEGIN');
+    try {
+      await lockClient.query(sql);
+      await lockClient.query(
+        'INSERT INTO schema_migrations(version, checksum) VALUES ($1, $2)', 
+        [migration.version, checksum]
+      );
+      await lockClient.query('COMMIT');
+    } catch (error) {
+      await lockClient.query('ROLLBACK');
+      console.error('Migration error:', error);
+      throw error;
+    }
   }
 }
 
