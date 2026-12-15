@@ -3,9 +3,61 @@ const { startMockProvider } = require('./mock-provider');
 
 let mock;
 
+const crypto = require('node:crypto');
+
+async function setupProviders(baseUrl) {
+  // First, fetch the HTML page to extract the actual token from the meta tag
+  const htmlResponse = await fetch(`${baseUrl}/`);
+  const html = await htmlResponse.text();
+  const tokenMatch = html.match(/<meta name="council-token" content="([^"]*)"/);
+  const actualToken = tokenMatch ? tokenMatch[1] : '';
+  
+  if (!actualToken) {
+    throw new Error('Could not extract token from HTML');
+  }
+  
+  // First, clear any existing providers to ensure clean state
+  const listResponse = await fetch(`${baseUrl}/api/providers`, {
+    headers: { 'x-council-token': actualToken }
+  });
+  const providersData = await listResponse.json();
+  const existingProviders = providersData.providers || [];
+  
+  // Delete existing providers
+  for (const provider of existingProviders) {
+    await fetch(`${baseUrl}/api/providers/${provider.id}/config`, {
+      method: 'DELETE',
+      headers: { 'x-council-token': actualToken }
+    });
+  }
+  
+  // Create 3 provider entries WITHOUT secrets so the UI shows 3 rows but start button is disabled
+  for (let i = 0; i < 3; i++) {
+    const providerId = crypto.randomUUID();
+    const response = await fetch(`${baseUrl}/api/providers/${providerId}/config`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        'x-council-token': actualToken
+      },
+      body: JSON.stringify({
+        providerType: 'custom',
+        modelId: `mock-model-${i}`,
+        baseUrl: 'http://localhost:1234/v1'
+      })
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Failed to create provider ${i}: ${response.status} ${text}`);
+    }
+  }
+}
+
 test.describe.serial('Council UI and API', () => {
   test.beforeAll(async () => {
     mock = await startMockProvider();
+    // Pre-populate 3 providers so the UI shows 3 rows initially
+    await setupProviders('http://127.0.0.1:4317');
   });
 
   test.afterAll(async () => {
@@ -540,6 +592,103 @@ test.describe.serial('Council UI and API', () => {
     expect(archiveRoundTrip.archiveFormat).toBe('council-session-export');
     expect(archiveRoundTrip.importStatus).toBe(200);
     expect(archiveRoundTrip.imported.imported).toBe(1);
-    expect(archiveRoundTrip.deleteStatus).toBe(200);
+      expect(archiveRoundTrip.deleteStatus).toBe(200);
+  });
+
+  test('validates token authentication for provider operations', async ({ page }) => {
+    await page.goto('/');
+    const token = await page.locator('meta[name="council-token"]').getAttribute('content');
+    expect(token).toBeTruthy();
+    expect(token.length).toBeGreaterThan(0);
+
+    // Test 1: Legitimate browser-originated provider save with valid token succeeds
+    const validSave = await page.evaluate(async ({ token }) => {
+      const response = await fetch('/api/providers', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-council-token': token
+        },
+        body: JSON.stringify({
+          providerType: 'custom',
+          modelId: 'test-model',
+          baseUrl: 'http://localhost:1234/v1',
+          key: 'test-key-' + Date.now()
+        })
+      });
+      return { status: response.status, body: await response.json() };
+    }, { token });
+    expect(validSave.status).toBe(200);
+    expect(validSave.body.id).toBeTruthy();
+
+    // Test 2: Missing token is rejected
+    const missingToken = await page.evaluate(async () => {
+      const response = await fetch('/api/providers', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          providerType: 'custom',
+          modelId: 'test-model',
+          baseUrl: 'http://localhost:1234/v1',
+          key: 'test-key'
+        })
+      });
+      return { status: response.status, body: await response.json() };
+    });
+    expect(missingToken.status).toBe(403);
+    expect(missingToken.body.error.code).toBe('UNAUTHORIZED');
+
+    // Test 3: Incorrect token is rejected
+    const invalidToken = await page.evaluate(async ({ token }) => {
+      const response = await fetch('/api/providers', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-council-token': token + '-invalid'
+        },
+        body: JSON.stringify({
+          providerType: 'custom',
+          modelId: 'test-model',
+          baseUrl: 'http://localhost:1234/v1',
+          key: 'test-key'
+        })
+      });
+      return { status: response.status, body: await response.json() };
+    }, { token: token + '-invalid' });
+    expect(invalidToken.status).toBe(401);
+    expect(invalidToken.body.error.code).toBe('UNAUTHORIZED');
+
+    // Test 4: Valid token works for PUT (update) operations
+    const validUpdate = await page.evaluate(async ({ token }) => {
+      // First create a provider
+      const createResponse = await fetch('/api/providers', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-council-token': token
+        },
+        body: JSON.stringify({
+          providerType: 'custom',
+          modelId: 'test-model-update',
+          baseUrl: 'http://localhost:1234/v1',
+          key: 'update-test-key-' + Date.now()
+        })
+      });
+      const created = await createResponse.json();
+      if (!created.id) return { status: createResponse.status, error: 'Create failed' };
+
+      // Now update it
+      const updateResponse = await fetch(`/api/providers/${created.id}/config`, {
+        method: 'PUT',
+        headers: {
+          'content-type': 'application/json',
+          'x-council-token': token
+        },
+        body: JSON.stringify({ modelId: 'updated-model' })
+      });
+      return { status: updateResponse.status, body: await updateResponse.json() };
+    }, { token });
+    expect(validUpdate.status).toBe(200);
+    expect(validUpdate.body.configured).toBe(true);
   });
 });

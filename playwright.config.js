@@ -10,5 +10,11 @@ module.exports = defineConfig({
     headless: true,
     viewport: { width: 1280, height: 900 },
     permissions: ['clipboard-read', 'clipboard-write']
+  },
+  webServer: {
+    command: 'node backend/server.js',
+    url: 'http://127.0.0.1:4317/api/health',
+    timeout: 30000,
+    reuseExistingServer: !process.env.CI
   }
 });

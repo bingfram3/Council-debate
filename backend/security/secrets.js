@@ -89,7 +89,7 @@ async function getSecret(db, filePath, reference) {
   return config[reference] || null;
 }
 
-async function forgetAll(db, filePath) {
+async function forgetAll(filePath, db) {
   for (const key of Object.keys(process.env)) {
     if (key.startsWith(ENV_PREFIX)) {
       delete process.env[key];
@@ -180,6 +180,7 @@ function atomicWriteSecretFile(filePath, value) {
 }
 
 function getEnvSecret(reference) {
+  if (!reference) return null;
   const envKey = `${ENV_PREFIX}${reference.toUpperCase()}`;
   return process.env[envKey] || null;
 }
