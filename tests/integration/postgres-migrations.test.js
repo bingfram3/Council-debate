@@ -3,7 +3,7 @@ const { openDatabase } = require('../../backend/storage/database-postgres');
 const path = require('node:path');
 const fs = require('node:fs');
 
-const TEST_DB_URL = process.env.TEST_DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/council_test';
+const TEST_DB_URL = process.env.TEST_DATABASE_URL || 'postgresql://council:council@localhost:5432/council_test';
 
 function createTestPool() {
   return new Pool({
@@ -151,19 +151,24 @@ async function testConcurrentMigrationProcesses() {
   await runMigrationTest('Concurrent migration processes', async (pool) => {
     process.env.DATABASE_URL = TEST_DB_URL;
     const { openDatabase } = require('../../backend/storage/database-postgres');
-    const { Pool } = require('pg');
     
     // First, manually acquire the advisory lock to simulate a running migration
     const lockClient = await pool.connect();
-    await lockClient.query('SELECT pg_try_advisory_lock(123456789)');
+    const lockResult = await lockClient.query('SELECT pg_try_advisory_lock(123456789)');
+    const lockAcquired = lockResult.rows[0]?.pg_try_advisory_lock;
+    
+    if (!lockAcquired) {
+      lockClient.release();
+      throw new Error('Failed to acquire advisory lock for test setup');
+    }
     
     try {
-      // Now try to start a migration while the lock is held - it should fail
+      // Now try to start a migration while the lock is held - it should fail/timeout
       const { openDatabase } = require('../../backend/storage/database-postgres');
       const promise = openDatabase(TEST_DB_URL);
       
       // Give it a moment to try to acquire the lock
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise(resolve => setTimeout(resolve, 200));
       
       // Release the lock
       await lockClient.query('SELECT pg_advisory_unlock(123456789)');
@@ -201,7 +206,7 @@ async function testTransactionRollbackOnFailure() {
     await db.close();
     
     // Now manually inject a broken migration
-    const brokenMigrationPath = path.join(__dirname, '..', 'backend', 'storage', 'migrations-postgres', '999_broken.sql');
+    const brokenMigrationPath = path.join(__dirname, '..', '..', 'backend', 'storage', 'migrations-postgres', '999_broken.sql');
     fs.writeFileSync(brokenMigrationPath, 'INVALID SQL THAT WILL FAIL;');
     
     try {
@@ -244,7 +249,7 @@ async function testUpgradeExistingDatabase() {
       );
     `);
     await pool.query(`
-      INSERT INTO schema_migrations(version, checksum) VALUES (1, 'old-checksum');
+      INSERT INTO schema_migrations(version, checksum) VALUES (1, 'unverified');
     `);
     
     // Now run migrations - should apply 2 and 3
@@ -309,7 +314,7 @@ async function testChecksumMismatchAndLegacyHandling() {
       );
     `);
     // Use the actual checksum of migration 001_initial.sql
-    const migration1Path = path.join(__dirname, '..', 'backend', 'storage', 'migrations-postgres', '001_initial.sql');
+    const migration1Path = path.join(__dirname, '..', '..', 'backend', 'storage', 'migrations-postgres', '001_initial.sql');
     const migration1Sql = fs.readFileSync(migration1Path, 'utf8');
     const migration1Checksum = crypto.createHash('sha256').update(migration1Sql).digest('hex');
     
@@ -350,14 +355,14 @@ async function testChecksumMismatchAndLegacyHandling() {
     `);
     
     process.env.DATABASE_URL = TEST_DB_URL;
-    const { openDatabase } = require('../../backend/storage/database-postgres');
-    const db = await openDatabase(TEST_DB_URL);
-    await db.close();
+    const { openDatabase: openDatabase2 } = require('../../backend/storage/database-postgres');
+    const db2 = await openDatabase2(TEST_DB_URL);
+    await db2.close();
     
     // Should succeed and apply migrations 2 and 3 (003_idempotency)
-    const migrationsResult = await pool.query('SELECT version, checksum FROM schema_migrations ORDER BY version');
-    const versions = migrationsResult.rows.map(r => r.version);
-    if (!versions.includes(3)) {
+    const migrationsResult2 = await pool.query('SELECT version, checksum FROM schema_migrations ORDER BY version');
+    const versions2 = migrationsResult2.rows.map(r => r.version);
+    if (!versions2.includes(3)) {
       throw new Error('Legacy migration not skipped properly');
     }
   });
