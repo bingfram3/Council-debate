@@ -7,19 +7,32 @@ const { VM } = require('vm2');
 const IS_VERCEL = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 const IS_LINUX = os.platform() === 'linux';
 
+function getNodeBinaryPath() {
+  // In CI environments, Node may be installed in a different location
+  const envNodePath = process.env.NODE_PATH || process.execPath;
+  return path.resolve(envNodePath);
+}
+
 async function runSandboxedCodeBwrap(code, options = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'council-sandbox-'));
   const codePath = path.join(tempDir, 'code.js');
   fs.writeFileSync(codePath, String(code), { mode: 0o600 });
   const timeoutMs = Math.min(5000, Math.max(100, options.timeoutMs || 3000));
   const outputLimit = Math.min(20000, Math.max(1000, options.outputLimit || 20000));
-  const node = process.execPath;
+  const node = getNodeBinaryPath();
+  
+  // Get the directory containing Node binary and its dependencies
+  const nodeDir = path.dirname(node);
+  const nodeLibDir = path.join(nodeDir, '../lib');
+  
   const args = [
     '--ro-bind', '/usr', '/usr',
     '--ro-bind', '/bin', '/bin',
     '--ro-bind', '/lib', '/lib',
     '--ro-bind', '/lib64', '/lib64',
     '--ro-bind', '/usr/local', '/usr/local',
+    '--ro-bind', nodeDir, nodeDir,
+    '--ro-bind', nodeLibDir, nodeLibDir,
     '--proc', '/proc',
     '--dev', '/dev',
     '--tmpfs', '/tmp',
@@ -171,4 +184,4 @@ async function runSandboxedCode(code, options = {}) {
   }
 }
 
-module.exports = { runSandboxedCode, runSandboxedCodeBwrap, runSandboxedCodeVm };
+module.exports = { runSandboxedCode, runSandboxedCodeBwrap };

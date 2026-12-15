@@ -134,7 +134,7 @@ app.get('/api/jobs/:id/evaluator-runs', async (request) => ({
 }));
 
 app.get('/api/providers', async () => ({
-  providers: providerManager.list(),
+  providers: await providerManager.list(),
   presets: providerManager.presets()
 }));
 
@@ -144,7 +144,7 @@ app.put('/api/providers/:id/config', async (request, reply) => {
   if (!validation.valid) {
     return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: validation.errors.join('; ') } });
   }
-  const id = providerManager.upsertConfig({
+  const id = await providerManager.upsertConfig({
     id: request.params.id,
     providerType: body.providerType,
     displayName: body.displayName,
@@ -152,7 +152,8 @@ app.put('/api/providers/:id/config', async (request, reply) => {
     baseUrl: body.baseUrl,
     capabilities: body.capabilities
   });
-  return { id, configured: providerManager.getProfile(id)?.key ? true : false };
+  const profile = await providerManager.getProfile(id);
+  return { id, configured: profile?.key ? true : false };
 });
 
 app.put('/api/providers/:id/secret', async (request, reply) => {
@@ -160,17 +161,17 @@ app.put('/api/providers/:id/secret', async (request, reply) => {
   if (typeof key !== 'string' || key.trim().length < 8) {
     return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'A valid API key is required.' } });
   }
-  providerManager.setSecret(request.params.id, key);
+  await providerManager.setSecret(request.params.id, key);
   return { configured: true };
 });
 
 app.delete('/api/providers/:id/secret', async (request) => {
-  providerManager.removeSecret(request.params.id);
+  await providerManager.removeSecret(request.params.id);
   return { configured: false };
 });
 
 app.delete('/api/providers/:id/config', async (request) => {
-  providerManager.removeConfig(request.params.id);
+  await providerManager.removeConfig(request.params.id);
   return { deleted: true };
 });
 
@@ -200,14 +201,14 @@ app.post('/api/providers/import-legacy', async (request, reply) => {
     if (!row.providerType || !row.modelId || typeof row.key !== 'string') {
       return reply.code(400).send({ error: { code: 'INVALID_REQUEST', message: 'Each provider needs providerType, modelId, and key.' } });
     }
-    const id = providerManager.upsertConfig({
+    const id = await providerManager.upsertConfig({
       providerType: row.providerType,
       displayName: row.displayName,
       modelId: row.modelId,
       baseUrl: row.baseUrl,
       capabilities: row.capabilities
     });
-    providerManager.setSecret(id, row.key);
+    await providerManager.setSecret(id, row.key);
     imported.push(id);
   }
   return { imported };
