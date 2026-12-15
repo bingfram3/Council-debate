@@ -111,7 +111,7 @@ jobs:
           curl -f http://localhost:4317/api/health
 
       - name: Run Playwright tests
-        run: npm run test:ui || true
+        run: npm run test:ui
 
       - name: Upload test artifacts
         if: failure()
@@ -137,20 +137,27 @@ jobs:
         run: npm ci
 
       - name: Run npm audit
-        run: npm audit --audit-level=high --omit=dev || true
+        run: npm audit --audit-level=high --omit=dev
 
       - name: Check for secrets in code
         run: |
-          # Check for common secret patterns
-          if grep -r "sk-[a-zA-Z0-9]\{20,\}" --include="*.js" --include="*.json" --include="*.md" . ; then
+          # Check for common secret patterns (actual secret values, not variable references)
+          # Pattern: sk- followed by 20+ alphanumeric (OpenAI-style)
+          if grep -rE "sk-[a-zA-Z0-9]{20,}" --include="*.js" --include="*.json" --include="*.md" . ; then
             echo "ERROR: Potential API keys found in code"
             exit 1
           fi
-          if grep -r "COUNCIL_API_TOKENS\|CRON_SECRET\|DATABASE_URL" --include="*.js" --include="*.json" . | grep -v ".env.example" | grep -v "process.env" | grep -v "process\.env" | grep -v "test" | grep -v "example" | grep -v "placeholder" ; then
-            echo "ERROR: Potential secrets in code"
+          # Pattern: Bearer tokens (actual tokens, not variable references)
+          if grep -rE "Bearer\s+[a-zA-Z0-9_-]{20,}" --include="*.js" --include="*.json" --include="*.md" . ; then
+            echo "ERROR: Potential Bearer tokens found in code"
             exit 1
           fi
-          echo "No secrets found in code"
+          # Pattern: API keys in format api_key=xxx or api-key: xxx
+          if grep -rE "(api[_-]?key|secret)[=:]\s*[a-zA-Z0-9_-]{20,}" --include="*.js" --include="*.json" --include="*.md" . ; then
+            echo "ERROR: Potential API keys found in code"
+            exit 1
+          fi
+          echo "No hardcoded secrets found in code"
 
   deploy-preview:
     needs: [lint-and-test, postgres-tests, ui-tests, security-audit]

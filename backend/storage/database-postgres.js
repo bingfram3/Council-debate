@@ -7,6 +7,7 @@ const MIGRATIONS_DIR = path.join(__dirname, 'migrations-postgres');
 
 let pool = null;
 let poolPromise = null;
+let configuredConnectionString = null;
 
 function getPool(connectionString) {
   if (!poolPromise) {
@@ -29,6 +30,16 @@ function getPool(connectionString) {
       
       return newPool;
     })();
+    configuredConnectionString = connectionString;
+  }
+  
+  // Enforce single-database invariant: prevent silent cross-database reuse
+  if (configuredConnectionString !== connectionString) {
+    throw new Error(
+      'Cross-database reuse detected: openDatabase() called with different connection string. ' +
+      'This application enforces a single-database invariant per process. ' +
+      'Configured: ' + configuredConnectionString + ', requested: ' + connectionString
+    );
   }
   return poolPromise;
 }
