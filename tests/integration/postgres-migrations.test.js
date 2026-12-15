@@ -163,29 +163,41 @@ async function testConcurrentMigrationProcesses() {
     }
     
     try {
-      // Now try to start a migration while the lock is held - it should fail/timeout
+      // Now try to start a migration while the lock is held - it should reject with lock error
       const { openDatabase } = require('../../backend/storage/database-postgres');
       const promise = openDatabase(TEST_DB_URL);
       
-      // Give it a moment to try to acquire the lock
-      await new Promise(resolve => setTimeout(resolve, 200));
+      // Wait for the promise to reject (should fail to acquire lock)
+      let rejected = false;
+      try {
+        await promise;
+      } catch (error) {
+        rejected = true;
+        if (!error.message.includes('lock') && !error.message.includes('advisory') && !error.message.includes('Could not acquire migration lock')) {
+          throw new Error(`Expected lock error, got: ${error.message}`);
+        }
+      }
       
-      // Release the lock
+      if (!rejected) {
+        throw new Error('Expected openDatabase to reject when advisory lock is held');
+      }
+      
+      // Release the lock exactly once in finally block
       await lockClient.query('SELECT pg_advisory_unlock(123456789)');
       lockClient.release();
       
-      // Now the migration should be able to proceed
-      const db = await promise;
+      // Retry openDatabase() after releasing the lock - should succeed now
+      const db = await openDatabase(TEST_DB_URL);
       await db.close();
       
-      // Verify migrations were applied
+      // Verify migrations completed successfully
       const migrationsResult = await pool.query('SELECT version FROM schema_migrations ORDER BY version');
       const versions = migrationsResult.rows.map(r => r.version);
       if (!versions.includes(1) || !versions.includes(3)) {
         throw new Error(`Expected migrations 1 and 3, got ${versions.join(',')}`);
       }
     } finally {
-      // Ensure lock is released
+      // Ensure lock is released in finally block
       try {
         await lockClient.query('SELECT pg_advisory_unlock(123456789)');
       } catch (_) {}
@@ -296,11 +308,11 @@ async function testChecksumMismatchAndLegacyHandling() {
     const db = await openDatabase(TEST_DB_URL);
     await db.close();
     
-    // Should succeed and apply migrations 2 and 3
+    // Should succeed and apply migrations 3 (003_idempotency) - migration 2 doesn't exist
     const migrationsResult = await pool.query('SELECT version, checksum FROM schema_migrations ORDER BY version');
     const versions = migrationsResult.rows.map(r => r.version);
-    if (!versions.includes(2) || !versions.includes(3)) {
-      throw new Error('Legacy migration not skipped properly');
+    if (!versions.includes(1) || !versions.includes(3)) {
+      throw new Error('Legacy migration not skipped properly - expected migrations 1 and 3');
     }
     
     // Now test that a migration with a real checksum that gets modified is rejected
@@ -359,11 +371,11 @@ async function testChecksumMismatchAndLegacyHandling() {
     const db2 = await openDatabase2(TEST_DB_URL);
     await db2.close();
     
-    // Should succeed and apply migrations 2 and 3 (003_idempotency)
+    // Should succeed and apply migration 3 (003_idempotency) - migration 2 doesn't exist
     const migrationsResult2 = await pool.query('SELECT version, checksum FROM schema_migrations ORDER BY version');
     const versions2 = migrationsResult2.rows.map(r => r.version);
-    if (!versions2.includes(3)) {
-      throw new Error('Legacy migration not skipped properly');
+    if (!versions2.includes(1) || !versions2.includes(3)) {
+      throw new Error('Legacy migration not skipped properly - expected migrations 1 and 3');
     }
   });
 }

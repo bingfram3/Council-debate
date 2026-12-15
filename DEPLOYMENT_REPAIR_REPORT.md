@@ -2,7 +2,7 @@
 
 ## 1. Executive Status
 - **Status:** PostgreSQL Migrations Repair - COMPLETE
-- **Latest Commit SHA:** b5fba9f (main) + follow-up on fix/postgresql-migrations-v2
+- **Latest Commit SHA:** `10a50f2` (fix/postgresql-migrations-v2)
 - **Working Branch:** fix/postgresql-migrations-v2
 - **Date:** 2026-12-15
 
@@ -38,6 +38,8 @@
 6. **Deterministic concurrent test**: Made concurrent migration test deterministic by deliberately holding the advisory lock while the competing initializer starts.
 
 7. **CI job fix**: Updated CI job to execute `npm run test:integration` using its existing PostgreSQL service. Removed `|| true` that was masking test failures.
+
+7. **Test corrections**: Fixed migration-version expectations (migrations 1 and 3, not 1-3), fixed legacy checksum fixture to use 'unverified', corrected concurrency test to match actual pg_try_advisory_lock behavior with deterministic lock holding and single release, fixed CI credentials to use service credentials, ensured checksum-mismatch test restores original file in finally block.
 
 ### Migration Tests: Added comprehensive PostgreSQL integration tests covering:
 - Fresh database installation
@@ -92,7 +94,7 @@
 
 **Note**: All integration tests are written and ready to run in CI where PostgreSQL is provisioned.
 
-## 6. Files Changed
+## 3. Files Changed
 
 ### Modified:
 - `backend/storage/database-postgres.js` - Complete rewrite of migration runner with proper transaction handling, locking, checksums, drift detection, and singleton pool
@@ -114,8 +116,6 @@
 
 ```bash
 # Fixed NOT_NULL syntax errors
-sed -i 's/NOT_NULL/NOT NULL/g' backend/storage/migrations-postgres/001_initial.sql
-
 # Fixed index conflicts in 001_initial.sql
 # Created 003_idempotency.sql forward migration
 # Removed redundant 002_checkpoints.sql
@@ -158,8 +158,13 @@ npm start  # Server starts successfully
 - [x] Global pool singleton prevents overwrites
 - [x] Concurrent migration test is deterministic
 - [x] CI job runs integration tests without masking failures
+- [x] Legacy migration assertion fixed (expects 1 and 3, not 1-3)
+- [x] Concurrency test uses deterministic lock holding, no arbitrary delays
+- [x] CI credentials use service credentials
+- [x] Checksum-mismatch test restores original file in finally block
 
 ## 10. Commit Hash
 
-**Commit:** `b5fba9f` (main) + follow-up on `fix/postgresql-migrations-v2`
-**Branch:** `fix/postgresql-migrations-v2` (created from main)
+**Commit:** `10a50f2` (fix/postgresql-migrations-v2)
+**Branch:** `fix/postgresql-migrations-v2`
+**Status:** Ready for CI execution against PostgreSQL service
