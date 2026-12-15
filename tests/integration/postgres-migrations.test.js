@@ -2,6 +2,7 @@ const { Pool } = require('pg');
 const { openDatabase } = require('../../backend/storage/database-postgres');
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 
 const TEST_DB_URL = process.env.TEST_DATABASE_URL || 'postgresql://council:council@localhost:5432/council_test';
 

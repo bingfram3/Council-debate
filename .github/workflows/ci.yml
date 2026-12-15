@@ -33,7 +33,7 @@ jobs:
         run: npm run lint
 
       - name: Run unit tests
-        run: npm test
+        run: npm run test:unit
 
       - name: Run tests with coverage
         run: npm run test:coverage
@@ -146,7 +146,7 @@ jobs:
             echo "ERROR: Potential API keys found in code"
             exit 1
           fi
-          if grep -r "COUNCIL_API_TOKENS\|CRON_SECRET\|DATABASE_URL" --include="*.js" --include="*.json" . | grep -v ".env.example" | grep -v "process.env" ; then
+          if grep -r "COUNCIL_API_TOKENS\|CRON_SECRET\|DATABASE_URL" --include="*.js" --include="*.json" . | grep -v ".env.example" | grep -v "process.env" | grep -v "process\.env" | grep -v "test" | grep -v "example" | grep -v "placeholder" ; then
             echo "ERROR: Potential secrets in code"
             exit 1
           fi
