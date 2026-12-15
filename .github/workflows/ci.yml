@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/postgresql-migrations-v2]
   pull_request:
-    branches: [main]
+    branches: [main, fix/postgresql-migrations-v2]
 
 env:
   NODE_VERSION: '24'

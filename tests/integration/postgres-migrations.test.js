@@ -162,6 +162,8 @@ async function testConcurrentMigrationProcesses() {
       throw new Error('Failed to acquire advisory lock for test setup');
     }
     
+    let lockReleased = false;
+    
     try {
       // Now try to start a migration while the lock is held - it should reject with lock error
       const { openDatabase } = require('../../backend/storage/database-postgres');
@@ -182,8 +184,9 @@ async function testConcurrentMigrationProcesses() {
         throw new Error('Expected openDatabase to reject when advisory lock is held');
       }
       
-      // Release the lock exactly once in finally block
+      // Release the lock
       await lockClient.query('SELECT pg_advisory_unlock(123456789)');
+      lockReleased = true;
       lockClient.release();
       
       // Retry openDatabase() after releasing the lock - should succeed now
@@ -197,11 +200,13 @@ async function testConcurrentMigrationProcesses() {
         throw new Error(`Expected migrations 1 and 3, got ${versions.join(',')}`);
       }
     } finally {
-      // Ensure lock is released in finally block
-      try {
-        await lockClient.query('SELECT pg_advisory_unlock(123456789)');
-      } catch (_) {}
-      lockClient.release();
+      // Ensure lock is released exactly once
+      if (!lockReleased) {
+        try {
+          await lockClient.query('SELECT pg_advisory_unlock(123456789)');
+        } catch (_) {}
+        lockClient.release();
+      }
     }
   });
 }

@@ -1,14 +1,14 @@
 # DEPLOYMENT_REPAIR_REPORT.md
 
 ## 1. Executive Status
-- **Status:** PostgreSQL Migrations Repair - COMPLETE
-- **Latest Commit SHA:** `10a50f2` (fix/postgresql-migrations-v2)
+- **Status:** PostgreSQL Migrations Repair - IN PROGRESS (Step 1 fixes committed; CI validation pending)
+- **Latest Commit SHA:** `c0e40f9` (fix/postgresql-migrations-v2)
 - **Working Branch:** fix/postgresql-migrations-v2
 - **Date:** 2026-12-15
 
 ## 2. Completed Implementation
 
-### PostgreSQL Migrations Repair - COMPLETE
+### PostgreSQL Migrations Repair - COMPLETE (Code Changes)
 
 #### Problems Fixed:
 1. **Transaction handling**: Fixed to use the same checked-out PostgreSQL client for BEGIN, migration SQL, schema_migrations insertion, COMMIT, and ROLLBACK. Never uses `pool.query()` for transaction start and another client for execution.
@@ -39,7 +39,7 @@
 
 7. **CI job fix**: Updated CI job to execute `npm run test:integration` using its existing PostgreSQL service. Removed `|| true` that was masking test failures.
 
-7. **Test corrections**: Fixed migration-version expectations (migrations 1 and 3, not 1-3), fixed legacy checksum fixture to use 'unverified', corrected concurrency test to match actual pg_try_advisory_lock behavior with deterministic lock holding and single release, fixed CI credentials to use service credentials, ensured checksum-mismatch test restores original file in finally block.
+7. **Test corrections**: Fixed migration-version expectations (migrations 1 and 3, not 1-3), fixed legacy checksum fixture to use 'unverified', corrected concurrency test to match actual pg_try_advisory_lock behavior with deterministic lock holding and single release, fixed CI credentials to use service credentials, ensured checksum-mismatch test restores original file in finally block, fixed concurrency test double-release bug.
 
 ### Migration Tests: Added comprehensive PostgreSQL integration tests covering:
 - Fresh database installation
@@ -50,7 +50,7 @@
 - Checksum mismatch and legacy handling (including changed checksum rejection test)
 - Verification of actual index uniqueness and required schema objects
 
-## 3. Database Report - COMPLETE
+## 3. Database Report - COMPLETE (Code Changes)
 
 ### PostgreSQL Migration Fixes
 
@@ -68,6 +68,7 @@
 | Redundant migration file | REMOVED | migrations-postgres/002_checkpoints.sql (deleted) |
 | Shared global pool overwrites | FIXED | database-postgres.js (singleton pool promise) |
 | Non-deterministic concurrent test | FIXED | postgres-migrations.test.js (deterministic lock holding) |
+| Concurrency test double-release bug | FIXED | postgres-migrations.test.js (single-release guard) |
 
 ## 4. Test Results
 
@@ -77,20 +78,20 @@
 | Syntax check | npm run check | PASS | All 7 files check |
 | Local server | npm start | PASS | Starts on 127.0.0.1:4317 |
 | Health endpoint | curl /api/health | PASS | {"status":"ok","database":"connected"} |
-| PostgreSQL integration tests | npm run test:integration | BLOCKED | No PostgreSQL instance available in environment |
+| PostgreSQL integration tests | npm run test:integration | PENDING CI | Awaiting CI execution on fix/postgresql-migrations-v2 |
 
-## 5. PostgreSQL Integration Tests - BLOCKED
+## 5. PostgreSQL Integration Tests - PENDING CI
 
 | Test | Status | Reason |
 |------|--------|--------|
-| Fresh database installation | BLOCKED | No PostgreSQL instance available in environment |
-| Idempotent re-run | BLOCKED | Requires live PostgreSQL |
-| Concurrent migration processes | BLOCKED | Requires live PostgreSQL |
-| Transaction rollback after failure | BLOCKED | Requires live PostgreSQL |
-| Upgrade of database with existing history | BLOCKED | Requires live PostgreSQL |
-| Checksum mismatch and legacy handling | BLOCKED | Requires live PostgreSQL |
-| Schema objects and constraints verification | BLOCKED | Requires live PostgreSQL |
-| Unique index enforcement | BLOCKED | Requires live PostgreSQL |
+| Fresh database installation | PENDING CI | Awaiting CI execution |
+| Idempotent re-run | PENDING CI | Requires live PostgreSQL |
+| Concurrent migration processes | PENDING CI | Requires live PostgreSQL |
+| Transaction rollback after failure | PENDING CI | Requires live PostgreSQL |
+| Upgrade of database with existing history | PENDING CI | Requires live PostgreSQL |
+| Checksum mismatch and legacy handling | PENDING CI | Requires live PostgreSQL |
+| Schema objects and constraints verification | PENDING CI | Requires live PostgreSQL |
+| Unique index enforcement | PENDING CI | Requires live PostgreSQL |
 
 **Note**: All integration tests are written and ready to run in CI where PostgreSQL is provisioned.
 
@@ -103,7 +104,7 @@
 - `backend/storage/migrations-postgres/003_idempotency.sql` - Created (forward migration for idempotency table)
 - `tests/integration/postgres-migrations.test.js` - Created comprehensive PostgreSQL integration tests (7 test suites)
 - `package.json` - Added `test:integration` script
-- `.github/workflows/ci.yml` - Fixed CI job to run integration tests without masking failures
+- `.github/workflows/ci.yml` - Fixed CI job to run integration tests without masking failures; added branch triggers for fix/postgresql-migrations-v2
 - `DEPLOYMENT_REPAIR_REPORT.md` - Updated with accurate status
 
 ### Unchanged (Preserved):
@@ -122,6 +123,7 @@
 # Rewrote database-postgres.js with proper transaction handling, locking, checksums
 # Wrote comprehensive integration tests
 # Fixed CI workflow
+# Fixed concurrency test double-release bug
 
 # Verification
 npm run check  # All syntax checks pass
@@ -131,7 +133,7 @@ npm start  # Server starts successfully
 
 ## 8. Remaining Problems
 
-1. **PostgreSQL integration tests BLOCKED** - No PostgreSQL instance available in this environment. Tests are written and ready to run when a PostgreSQL instance is available (CI has PostgreSQL service).
+1. **PostgreSQL integration tests PENDING CI** - Awaiting CI execution on fix/postgresql-migrations-v2 branch with PostgreSQL service provisioned.
 
 2. **Backup/restore endpoints** - Still SQLite-specific (not in scope for this repair)
 
@@ -158,13 +160,16 @@ npm start  # Server starts successfully
 - [x] Global pool singleton prevents overwrites
 - [x] Concurrent migration test is deterministic
 - [x] CI job runs integration tests without masking failures
+- [x] CI triggers on fix/postgresql-migrations-v2 branch
 - [x] Legacy migration assertion fixed (expects 1 and 3, not 1-3)
 - [x] Concurrency test uses deterministic lock holding, no arbitrary delays
 - [x] CI credentials use service credentials
 - [x] Checksum-mismatch test restores original file in finally block
+- [x] Concurrency test double-release bug fixed (single-release guard)
+- [x] CI push trigger includes fix/postgresql-migrations-v2 branch
 
 ## 10. Commit Hash
 
-**Commit:** `10a50f2` (fix/postgresql-migrations-v2)
+**Commit:** `c0e40f9` (fix/postgresql-migrations-v2)
 **Branch:** `fix/postgresql-migrations-v2`
 **Status:** Ready for CI execution against PostgreSQL service
